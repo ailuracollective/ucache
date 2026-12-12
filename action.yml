@@ -1,13 +1,13 @@
-# ucache — restore cache paths through the GitHub Actions cache
-# protocol, via the `ucache` binary (which may also be run directly).
+# ucache — restore cache paths when the declared reference files
+# still match. The binary computes the fingerprint/cache key; the
+# official actions/cache restore step performs the actual restore
+# (it is a JavaScript action, so it receives the cache-service
+# credentials that composite run: steps never see — verified
+# empirically). On a miss, install fresh state and persist it with
+# the sibling `save` action.
 #
-# This is a JavaScript action (not composite) on purpose: the runner
-# injects the cache-service credentials only into an action entry
-# process, never into composite `run:` steps. dist/index.js downloads
-# the checksum-verified release binary and runs `ucache restore` with
-# that environment inherited. On a miss the binary exits 0 with
-# status "miss" so workflows can install fresh state and persist it
-# with the sibling `save` action.
+# Keep the "Install ucache binary" and "Compute cache key" steps in
+# sync with save/action.yml.
 
 name: ucache
 description: >-
@@ -31,7 +31,7 @@ inputs:
     required: true
   exclude:
     description: >-
-      Optional exclusion glob(s) applied to cache paths, one per line.
+      Optional exclusion glob(s) applied to the cached paths, one per line.
     required: false
     default: ""
   version:
@@ -56,13 +56,168 @@ inputs:
 outputs:
   status:
     description: '`hit` when an entry was restored, `miss` otherwise.'
+    value: ${{ steps.result.outputs.status }}
   cache-hit:
     description: '`true` exactly when status is `hit`.'
+    value: ${{ steps.result.outputs.cache-hit }}
   cache-key:
     description: The exact backend cache key for this fingerprint.
+    value: ${{ steps.compute.outputs.cache-key }}
   fingerprint:
     description: SHA-256 hex fingerprint of the reference files.
+    value: ${{ steps.compute.outputs.fingerprint }}
 
 runs:
-  using: node20
-  main: dist/index.js
+  using: composite
+  steps:
+    - name: Install ucache binary
+      id: binary
+      shell: bash
+      env:
+        UCACHE_VERSION: ${{ inputs.version }}
+        UCACHE_ACTION_REF: ${{ github.action_ref }}
+        UCACHE_BINARY_PATH: ${{ inputs.binary-path }}
+      run: |
+        set -eo pipefail
+        bin_dir="$RUNNER_TEMP/ucache-bin"
+        mkdir -p "$bin_dir"
+        exe="ucache"
+        [ "$RUNNER_OS" = "Windows" ] && exe="ucache.exe"
+        target="$bin_dir/$exe"
+
+        # A pre-compiled binary (e.g. built earlier in the same job by
+        # CI dogfooding itself) skips the release download entirely.
+        if [ -n "$UCACHE_BINARY_PATH" ]; then
+          case "$UCACHE_BINARY_PATH" in
+            /*) ;;
+            *) UCACHE_BINARY_PATH="$PWD/${UCACHE_BINARY_PATH#./}" ;;
+          esac
+          if [ ! -x "$UCACHE_BINARY_PATH" ]; then
+            echo "::error::ucache: binary-path does not exist or is not executable: $UCACHE_BINARY_PATH"
+            exit 1
+          fi
+          echo "Using pre-compiled ucache binary: $UCACHE_BINARY_PATH"
+          echo "path=$UCACHE_BINARY_PATH" >> "$GITHUB_OUTPUT"
+          "$UCACHE_BINARY_PATH" --version
+          exit 0
+        fi
+
+        # Resolve which release to download: an explicit `version`
+        # input wins; otherwise a version-tag action ref (v0.1.0)
+        # pins the matching binary release, and anything else
+        # (main, a SHA, a branch) falls back to `latest`.
+        version="$UCACHE_VERSION"
+        if [ -z "$version" ]; then
+          case "$UCACHE_ACTION_REF" in
+            v[0-9]*.[0-9]*.[0-9]*) version="$UCACHE_ACTION_REF" ;;
+            *) version="latest" ;;
+          esac
+        fi
+
+        case "$RUNNER_OS" in
+          Linux)   os="linux" ;;
+          macOS)   os="darwin" ;;
+          Windows) os="windows" ;;
+          *) echo "::error::ucache: unsupported runner OS '$RUNNER_OS'"; exit 1 ;;
+        esac
+        case "$RUNNER_ARCH" in
+          X64)   arch="amd64" ;;
+          ARM64) arch="arm64" ;;
+          *) echo "::error::ucache: unsupported runner arch '$RUNNER_ARCH'"; exit 1 ;;
+        esac
+        asset="ucache-${os}-${arch}"
+        [ "$os" = "windows" ] && asset="${asset}.exe"
+
+        if [ "$version" = "latest" ]; then
+          base="https://github.com/ailuracollective/ucache/releases/latest/download"
+        else
+          base="https://github.com/ailuracollective/ucache/releases/download/${version}"
+        fi
+        echo "Downloading $asset from $base"
+        curl -fsSL -o "$bin_dir/$asset" "$base/$asset"
+        curl -fsSL -o "$bin_dir/checksums.txt" "$base/checksums.txt"
+        if command -v sha256sum >/dev/null 2>&1; then
+          (cd "$bin_dir" && sha256sum -c --ignore-missing checksums.txt)
+        else
+          expected=$(awk -v a="$asset" '$2 == a || $2 == "*" a {print $1}' "$bin_dir/checksums.txt")
+          actual=$(shasum -a 256 "$bin_dir/$asset" | awk '{print $1}')
+          [ -n "$expected" ] && [ "$expected" = "$actual" ] || {
+            echo "::error::ucache: checksum mismatch for $asset"; exit 1; }
+          echo "$asset: OK"
+        fi
+        mv "$bin_dir/$asset" "$target"
+
+        [ "$RUNNER_OS" != "Windows" ] && chmod +x "$target"
+        echo "path=$target" >> "$GITHUB_OUTPUT"
+        "$target" --version
+
+    - name: Compute cache key
+      id: compute
+      shell: bash
+      env:
+        UCACHE_BIN: ${{ steps.binary.outputs.path }}
+        UCACHE_KEY: ${{ inputs.key }}
+        UCACHE_FILES: ${{ inputs.files }}
+        UCACHE_PATHS: ${{ inputs.path }}
+        UCACHE_EXCLUDE: ${{ inputs.exclude }}
+        UCACHE_ALLOW_MISSING: ${{ inputs.allow-missing-files }}
+      run: |
+        set -eo pipefail
+        file_args=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          [ -n "$line" ] && file_args+=(--file "$line")
+          true
+        done <<< "$UCACHE_FILES"
+        allow_args=()
+        [ "$UCACHE_ALLOW_MISSING" = "true" ] && allow_args=(--allow-missing)
+        true
+
+        json=$("$UCACHE_BIN" --json fingerprint --key "$UCACHE_KEY" "${file_args[@]}" "${allow_args[@]}")
+        cache_key=$(printf '%s' "$json" | sed -n 's/.*"cache_key":"\([^"]*\)".*/\1/p')
+        fingerprint=$(printf '%s' "$json" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')
+        {
+          echo "cache-key=$cache_key"
+          echo "fingerprint=$fingerprint"
+        } >> "$GITHUB_OUTPUT"
+        {
+          echo "cache-paths<<UCACHE_PATHS"
+          while IFS= read -r line || [ -n "$line" ]; do
+            line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+            [ -n "$line" ] && printf '%s\n' "$line"
+            true
+          done <<< "$UCACHE_PATHS"
+          while IFS= read -r line || [ -n "$line" ]; do
+            line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+            [ -n "$line" ] && printf '!%s\n' "$line"
+            true
+          done <<< "$UCACHE_EXCLUDE"
+          echo "UCACHE_PATHS"
+        } >> "$GITHUB_OUTPUT"
+        echo "ucache cache key: $cache_key" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Restore cached paths
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.compute.outputs.cache-paths }}
+        key: ${{ steps.compute.outputs.cache-key }}
+
+    - name: Report restore result
+      id: result
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+        CACHE_KEY: ${{ steps.compute.outputs.cache-key }}
+      run: |
+        set -eo pipefail
+        if [ "$CACHE_HIT" = "true" ]; then
+          status="hit"
+        else
+          status="miss"
+        fi
+        {
+          echo "status=$status"
+          echo "cache-hit=$CACHE_HIT"
+        } >> "$GITHUB_OUTPUT"
+        echo "ucache restore: status=$status cache-key=$CACHE_KEY" >> "$GITHUB_STEP_SUMMARY"

@@ -149,11 +149,14 @@ JSON-capable `CommandOutput` types behind the framework `--json` layer,
 its error/exit-code conventions). Two limitations were found and worked
 around minimally: `coconsole-config` is still a scaffold with no loading
 API (so `ucache.toml` parsing uses `toml`+serde here), and `Args` groups
-cannot nest (so common flags are declared flat per command). The actions
-are JavaScript actions for a related runner reason: cache-service
-credentials are injected only into an action entry process, never into
-composite `run:` steps (verified empirically), so `dist/index.js` spawns
-the binary with that environment inherited.
+cannot nest (so common flags are declared flat per command). The shipped
+actions are composites delegating the transfer to the official
+`actions/cache` restore/save steps while the binary computes the
+fingerprint key: cache-service credentials are injected only into
+JavaScript action entry processes, never into composite `run:` steps
+(verified empirically), and those official steps are JavaScript actions.
+The binary's own restore/save commands speak the same protocols
+directly for non-Actions use.
 
 ## Releasing (maintainers)
 
