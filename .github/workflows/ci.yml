@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,16 +19,15 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       # Dogfooding with the binary compiled in this job, not the
       # released one: a previous run's binary (restored via the
-      # official cache by prefix) bootstraps the restore, then the
-      # current-source binary built below performs the save. The
-      # wrapper actions still provide the credentials, because only
-      # action entry processes receive them (run: steps do not).
+      # official cache by prefix) bootstraps restoring the toolchain
+      # and dependencies through ucache itself. On a hit, dtolnay
+      # never runs and nothing is reinstalled; the current-source
+      # binary built below performs the save. The wrapper actions
+      # still provide the credentials, because only action entry
+      # processes receive them (run: steps do not). The cache key
+      # embeds the toolchain version: bump both together.
       - name: Restore ucache binary bootstrap
         id: ucache-bin
         uses: actions/cache/restore@v4
@@ -36,6 +36,33 @@ jobs:
           key: ucache-bin-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: |
             ucache-bin-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore toolchain and dependencies (ucache dogfood)
+        id: ucache
+        if: hashFiles('.ucache-bin/ucache', '.ucache-bin/ucache.exe') != ''
+        uses: ./
+        with:
+          binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
+          key: ci-test-1.85.0
+          files: Cargo.lock
+          path: |
+            ~/.rustup/toolchains
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+      - name: Install Rust toolchain
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.85.0"
+          components: rustfmt, clippy
+      - name: Put restored Cargo bin on PATH
+        if: steps.ucache.outputs.cache-hit == 'true'
+        shell: bash
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build ucache if no cached binary
         shell: bash
         run: |
@@ -45,19 +72,6 @@ jobs:
             cp target/release/ucache .ucache-bin/ucache 2>/dev/null || cp target/release/ucache.exe .ucache-bin/ucache.exe
           fi
           ls -la .ucache-bin
-      - name: Restore cache (ucache dogfood, compiled binary)
-        id: ucache
-        uses: ./
-        with:
-          binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
-          key: ci-test
-          files: Cargo.lock
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          exclude: |
-            target/debug/incremental/**
       - name: Check formatting
         run: cargo fmt --check
       - name: Lint
@@ -70,19 +84,22 @@ jobs:
           cargo build --release --locked
           mkdir -p .ucache-bin
           cp target/release/ucache .ucache-bin/ucache 2>/dev/null || cp target/release/ucache.exe .ucache-bin/ucache.exe
-      - name: Save cache (ucache dogfood, compiled binary)
+      - name: Save toolchain and dependencies (ucache dogfood, compiled binary)
         if: always() && steps.ucache.outputs.cache-hit != 'true'
         uses: ./save
         with:
           binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
-          key: ci-test
+          key: ci-test-1.85.0
           files: Cargo.lock
           path: |
+            ~/.rustup/toolchains
+            ~/.cargo/bin
             ~/.cargo/registry
             ~/.cargo/git
             target
           exclude: |
             target/debug/incremental/**
+            target/release/incremental/**
       - name: Save ucache binary for next runs
         if: steps.ucache-bin.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
