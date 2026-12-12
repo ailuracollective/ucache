@@ -3,20 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "examples/**"
-      - "odd/**"
-      - "LICENSE"
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "examples/**"
-      - "odd/**"
-      - "LICENSE"
   workflow_dispatch:
 
 # One active run per ref; superseded PR runs are cancelled, main
@@ -29,7 +17,49 @@ permissions:
   contents: read
 
 jobs:
+  # Docs/examples-only changes skip the compile matrix via job-level
+  # conditions (reported as "skipped", which satisfies required
+  # checks) instead of paths-ignore (which skips the whole workflow
+  # and leaves required checks forever pending).
+  changes:
+    name: detect code changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}...HEAD"
+          else
+            range="${{ github.event.before }}...${{ github.event.after }}"
+            if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+              echo "code=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          code=false
+          while IFS= read -r file; do
+            case "$file" in
+              *.md|docs/*|examples/*|odd/*|LICENSE) ;;
+              *) code=true ;;
+            esac
+          done < <(git diff --name-only "$range")
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "range=$range code=$code"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:

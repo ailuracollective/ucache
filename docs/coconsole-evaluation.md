@@ -72,3 +72,9 @@ tests as documentation. **Overall: 6/10 today** — adoptable for internal
 tools with a pinned rev; not yet recommendable for published, stable
 distribution until the crates are versioned and the output recipe is
 documented. The bones are good; the last mile is packaging and docs.
+
+## Revisión 2026-12-12
+
+Branch protection enabled on `main` (PR required, status checks
+required, force pushes off; admins may bypass). This PR is the live
+verification of that gate.
