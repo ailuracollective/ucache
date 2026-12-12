@@ -21,7 +21,7 @@ jobs:
         id: restore1
         uses: ./
         with:
-          key: action-smoke
+          key: action-smoke-v2
           files: Cargo.lock
           path: .smoke-cache
 
@@ -35,7 +35,7 @@ jobs:
         if: steps.restore1.outputs.cache-hit != 'true'
         uses: ./save
         with:
-          key: action-smoke
+          key: action-smoke-v2
           files: Cargo.lock
           path: .smoke-cache
 
@@ -46,7 +46,7 @@ jobs:
         id: restore2
         uses: ./
         with:
-          key: action-smoke
+          key: action-smoke-v2
           files: Cargo.lock
           path: .smoke-cache
 

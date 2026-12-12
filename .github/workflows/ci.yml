@@ -42,7 +42,7 @@ jobs:
         uses: ./
         with:
           binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
-          key: ci-test-1.100.1
+          key: ci-dogfood-1.100.1
           files: Cargo.lock
           path: |
             ~/.rustup/toolchains
@@ -89,7 +89,7 @@ jobs:
         uses: ./save
         with:
           binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
-          key: ci-test-1.100.1
+          key: ci-dogfood-1.100.1
           files: Cargo.lock
           path: |
             ~/.rustup/toolchains

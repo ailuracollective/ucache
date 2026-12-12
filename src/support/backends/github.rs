@@ -597,10 +597,24 @@ impl GitHubBackend {
             return Ok(SaveOutcome::Exists);
         }
         let size = archive_size(archive)?;
-        let created: TwirpCreateResponse = self.twirp_post(
+        let created: TwirpCreateResponse = match self.twirp_post(
             "CreateCacheEntry",
             serde_json::json!({ "key": key, "version": version }),
-        )?;
+        ) {
+            Ok(created) => created,
+            Err(e) => {
+                // 409 already_exists: a concurrent job (or an orphaned
+                // reservation from a failed earlier upload) already
+                // owns this key. Lookup may still miss for an
+                // unfinalized reservation, but immutable keys make
+                // either case a clean no-overwrite outcome.
+                let message = e.to_string();
+                if message.contains("already_exists") || message.contains("status 409") {
+                    return Ok(SaveOutcome::Exists);
+                }
+                return Err(e);
+            }
+        };
         if !created.ok || created.signed_upload_url.is_empty() {
             // Lost a reserve race (or the key is taken): clean no-op
             // when the entry now exists, otherwise a real failure.
@@ -856,6 +870,31 @@ mod tests {
             .put("deps-linux-x86_64-fp", "v1", &archive, &meta)
             .unwrap();
         assert_eq!(outcome, SaveOutcome::Saved);
+        let _ = fs::remove_dir_all(archive.parent().unwrap());
+    }
+
+    #[test]
+    fn v2_create_conflict_reports_exists_without_uploading() {
+        let (archive, meta) = fixture_archive();
+        let mut mock = MockCacheHttp::new();
+        mock.expect_post_json()
+            .withf(|url, _| url.contains("GetCacheEntryDownloadURL"))
+            .return_once(|_, _| Ok((200, "{\"ok\":false}".to_string())));
+        mock.expect_post_json()
+            .withf(|url, _| url.contains("CreateCacheEntry"))
+            .return_once(|_, _| {
+                Ok((
+                    409,
+                    "{\"code\":\"already_exists\",\"msg\":\"cache entry with the same key, version, and scope already exists\"}"
+                        .to_string(),
+                ))
+            });
+        // No put_signed/finalize expectations: any such call fails.
+        let backend = backend_v2(mock);
+        let outcome = backend
+            .put("deps-linux-x86_64-fp", "v1", &archive, &meta)
+            .unwrap();
+        assert_eq!(outcome, SaveOutcome::Exists);
         let _ = fs::remove_dir_all(archive.parent().unwrap());
     }
 
