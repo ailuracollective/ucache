@@ -1,0 +1,54 @@
+# Example: drive ucache directly from the CLI (no actions), with all
+# settings in a committed ucache.toml:
+#
+#   version = 1
+#
+#   [cache]
+#   key = "project-dependencies"
+#   files = ["Cargo.lock", "rust-toolchain.toml"]
+#   paths = ["~/.cargo/registry", "~/.cargo/git", "target"]
+#   exclude = ["target/debug/incremental/**", "target/release/incremental/**"]
+#
+# `restore` exits 0 on a miss and `save` exits 0 when the immutable
+# key already exists, so in shell workflows neither step needs
+# conditionals based on cache-hit outputs. Copy into
+# .github/workflows/ together with your ucache.toml.
+
+name: CI (direct CLI)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install ucache from source
+        run: cargo install --git https://github.com/ailuracollective/ucache --rev v0.1.0 --locked
+
+      # Auto-detection picks the GitHub backend from the runner
+      # environment injected into action steps; run from a custom
+      # runner that forwards ACTIONS_CACHE_URL and
+      # ACTIONS_RUNTIME_TOKEN the same way, or pass --backend local
+      # with --cache-dir for a local/self-hosted cache directory.
+      - name: Restore from cache (ucache.toml)
+        run: ucache restore
+
+      - name: Build and test
+        run: |
+          cargo build --release --locked
+          cargo test --locked
+
+      - name: Save to cache (ucache.toml)
+        if: always()
+        run: ucache save

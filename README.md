@@ -101,7 +101,11 @@ release binary and run the same commands:
   with: { key: node-deps, files: "package-lock.json", path: node_modules }
 ```
 
-Runnable Node/Go/Python/Rust templates are in [`examples/`](examples/).
+Runnable templates are in [`examples/`](examples/): Node, Go, Python, Rust
+(dependencies + compiled binary), parallel build/test/e2e jobs
+(`parallel-test-e2e.yml`), cached Rust toolchain and downloaded tool
+binaries (`rust-tools-cache.yml`), and direct CLI usage driven by
+`ucache.toml` (`direct-cli.yml`).
 
 ## Fingerprints
 

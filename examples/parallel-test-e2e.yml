@@ -1,0 +1,125 @@
+# Example: build once, then run normal tests and e2e suites in
+# parallel against the same cached build. The build job is the only
+# one that saves; test/e2e jobs restore the identical entry (same
+# key/files/path/exclude, so the cache version matches) and never
+# recompile from scratch. Copy into .github/workflows/ and adjust
+# the binary name and e2e invocation to your crate.
+
+name: CI (parallel test + e2e)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore dependencies and build artifacts
+        id: cache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: rust-app
+          files: |
+            Cargo.toml
+            Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+
+      - name: Build release binary (only on a cache miss)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build --release --locked
+
+      - name: Save dependencies and build artifacts
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          key: rust-app
+          files: |
+            Cargo.toml
+            Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore dependencies (from the build job's entry)
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: rust-app
+          files: |
+            Cargo.toml
+            Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+
+      # Cargo rebuilds only unstable/local crates here; the restored
+      # dependencies are reused as-is.
+      - name: Run normal tests
+        run: cargo test --locked
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [smoke, cli, api]
+    name: e2e (${{ matrix.suite }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore dependencies and binary (from the build job)
+        id: cache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: rust-app
+          files: |
+            Cargo.toml
+            Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+
+      # Self-healing fallback: if the entry expired between jobs,
+      # build here instead of failing the suite.
+      - name: Build release binary (only on a cache miss)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build --release --locked
+
+      # Direct against the binary: no compilation in this job.
+      - name: Run e2e suite against the binary
+        run: ./target/release/your-app e2e --suite ${{ matrix.suite }}

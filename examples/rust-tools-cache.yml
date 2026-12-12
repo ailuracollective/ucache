@@ -1,0 +1,81 @@
+# Example: cache the Rust toolchain installation itself and any
+# downloaded tool binaries (nextest, cargo-audit, sccache, ...), so
+# setup steps that normally download ~1 GB of toolchain and tools
+# are skipped entirely on a cache hit.
+#
+# Pin the exact toolchain in a committed rust-toolchain.toml, e.g.:
+#
+#   [toolchain]
+#   channel = "1.85.0"
+#   components = ["rustfmt", "clippy"]
+#
+# and list that file among the fingerprint `files` (as below), so a
+# toolchain bump produces a new cache key instead of silently
+# restoring the old compiler. Copy into .github/workflows/ and
+# adjust the tool list to your workflow.
+
+name: CI (rust tools cached)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore toolchain, tools and dependencies
+        id: ucache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: rust-tools
+          files: |
+            Cargo.lock
+            rust-toolchain.toml
+          path: |
+            ~/.rustup/toolchains
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+
+      # Only runs on a miss: on a hit the toolchain and rustup
+      # proxies are already in place from the cache.
+      - name: Install Rust toolchain (only on a cache miss)
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Put restored Cargo bin on PATH
+        if: steps.ucache.outputs.cache-hit == 'true'
+        shell: bash
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # Downloaded tool binaries land in ~/.cargo/bin and are cached
+      # like everything else; install only when restoring missed.
+      - name: Install tool binaries (only on a cache miss)
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: Save toolchain, tools and dependencies
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          key: rust-tools
+          files: |
+            Cargo.lock
+            rust-toolchain.toml
+          path: |
+            ~/.rustup/toolchains
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+
+      - name: Test
+        run: cargo test --locked

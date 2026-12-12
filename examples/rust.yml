@@ -4,6 +4,9 @@
 # dependency changes invalidate; cargo itself rebuilds any crate whose
 # sources changed even when target/ was restored.
 # Copy into .github/workflows/ and adjust binary name / test steps.
+# For also caching the toolchain/downloaded tools themselves, see
+# rust-tools-cache.yml; for parallel test/e2e jobs, see
+# parallel-test-e2e.yml.
 
 name: CI (rust)
 
