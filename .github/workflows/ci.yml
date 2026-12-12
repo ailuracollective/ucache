@@ -42,7 +42,7 @@ jobs:
         uses: ./
         with:
           binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
-          key: ci-test-1.85.0
+          key: ci-test-1.100.1
           files: Cargo.lock
           path: |
             ~/.rustup/toolchains
@@ -57,7 +57,7 @@ jobs:
         if: steps.ucache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.85.0"
+          toolchain: "1.100.1"
           components: rustfmt, clippy
       - name: Put restored Cargo bin on PATH
         if: steps.ucache.outputs.cache-hit == 'true'
@@ -89,7 +89,7 @@ jobs:
         uses: ./save
         with:
           binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
-          key: ci-test-1.85.0
+          key: ci-test-1.100.1
           files: Cargo.lock
           path: |
             ~/.rustup/toolchains
