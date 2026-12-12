@@ -331,6 +331,31 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
+/// HTTP agent with an explicit `ring` crypto provider: ureq is built
+/// with `rustls-no-provider`, so no aws-lc-rs C crypto is linked into
+/// release binaries (megabytes saved) and rustls never has to guess
+/// a process-wide default. `ring::default_provider` is deprecated
+/// upstream only because it lacks post-quantum key exchange, which
+/// these endpoints do not require — the size trade-off is deliberate.
+#[allow(deprecated)]
+fn build_agent() -> ureq::Agent {
+    ureq::Agent::new_with_config(
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_per_read(Some(Duration::from_secs(60)))
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .provider(ureq::tls::TlsProvider::Rustls)
+                    .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+                        rustls::crypto::ring::default_provider(),
+                    ))
+                    .build(),
+            )
+            .build(),
+    )
+}
+
 impl GitHubBackend {
     /// Build from the runner environment. Fails operationally (not a
     /// usage error) when the required variables are absent, naming them.
@@ -369,13 +394,7 @@ impl GitHubBackend {
         } else {
             format!("{base}/")
         };
-        let agent = ureq::Agent::new_with_config(
-            ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .timeout_connect(Some(Duration::from_secs(10)))
-                .timeout_per_read(Some(Duration::from_secs(60)))
-                .build(),
-        );
+        let agent = build_agent();
         Ok(Self {
             base_url,
             transport: Box::new(UreqTransport {
@@ -723,6 +742,14 @@ mod tests {
         let dest = dir.join("fixture.tar.gz");
         let (_info, final_meta) = create_archive(&[entry], meta, &dest).unwrap();
         (dest, final_meta)
+    }
+
+    #[test]
+    fn agent_builds_with_ring_provider() {
+        // Construction alone exercises provider selection: with no
+        // aws-lc-rs in the graph, ureq must use the explicit ring
+        // provider instead of panicking on a missing default.
+        let _agent = build_agent();
     }
 
     #[test]
