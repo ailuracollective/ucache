@@ -219,12 +219,7 @@ impl CacheHttp for UreqTransport {
             index += 1;
         }
 
-        let mut xml =
-            String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList><CommittedBlocks>");
-        for block_id in &block_ids {
-            xml.push_str(&format!("<Block><Name>{block_id}</Name></Block>"));
-        }
-        xml.push_str("</BlockList></CommittedBlocks>");
+        let xml = block_list_xml(&block_ids);
         let list_url = format!("{url}{separator}comp=blocklist");
         let mut response = self
             .agent
@@ -637,6 +632,19 @@ impl GitHubBackend {
     }
 }
 
+/// Put Block List body: flat `<Latest>` elements, per the Azure REST
+/// contract (the nested CommittedBlocks/Block/Name shape is the
+/// *response* format of Get Block List and is rejected with
+/// InvalidXmlDocument).
+fn block_list_xml(block_ids: &[String]) -> String {
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>");
+    for block_id in block_ids {
+        xml.push_str(&format!("<Latest>{block_id}</Latest>"));
+    }
+    xml.push_str("</BlockList>");
+    xml
+}
+
 fn archive_size(archive: &Path) -> Result<u64> {
     fs::metadata(archive)
         .map(|m| m.len())
@@ -807,6 +815,14 @@ mod tests {
             "temp download must be cleaned on drop"
         );
         let _ = fs::remove_dir_all(archive.parent().unwrap());
+    }
+
+    #[test]
+    fn block_list_xml_is_flat_latest_elements() {
+        assert_eq!(
+            block_list_xml(&["AAAAAA==".to_string(), "AQAAAA==".to_string()]),
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList><Latest>AAAAAA==</Latest><Latest>AQAAAA==</Latest></BlockList>"
+        );
     }
 
     #[test]
