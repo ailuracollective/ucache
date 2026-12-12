@@ -1,5 +1,5 @@
-# Example: drive ucache directly from the CLI (no actions), with all
-# settings in a committed ucache.toml:
+# Example: drive ucache directly from the CLI on a self-hosted GitHub
+# Actions runner (no actions), with all settings in a committed ucache.toml:
 #
 #   version = 1
 #

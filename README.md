@@ -9,10 +9,13 @@
 > its APIs, behavior, and the GitHub Action may change without notice.
 > We do not recommend using the action yet.
 
-Universal file cache: fingerprint the files you declare, restore and save
-cache paths through a **local** or **GitHub Actions** backend. Language
-agnostic by design — you declare which files determine cache validity and
-which paths to cache; `ucache` never guesses languages or package managers.
+Universal file cache for **GitHub Actions**: fingerprint the files you
+declare, restore and save cache paths through the GitHub Actions cache
+service. Language agnostic by design — you declare which files determine
+cache validity and which paths to cache; `ucache` never guesses languages
+or package managers. (The local backend exists as the deterministic
+test/self-hosted foundation underneath, not as a supported surface
+outside GitHub Actions.)
 
 ```console
 $ ucache fingerprint --key deps --file Cargo.lock
@@ -22,9 +25,9 @@ cache-key: deps-linux-x86_64-<sha256>
 
 ## Install
 
-- **GitHub Actions** (recommended): use the actions below — they
-  download a checksum-verified binary automatically. Nothing to install.
-- **Direct binary** (Linux/macOS):
+- **GitHub Actions** (the supported surface): use the actions below —
+  they download a checksum-verified binary automatically. Nothing to install.
+- **Direct binary** (self-hosted runner images, Linux/macOS):
 
   ```sh
   curl -fsSL https://raw.githubusercontent.com/ailuracollective/ucache/v0.1.0/scripts/install.sh | sh
@@ -33,7 +36,8 @@ cache-key: deps-linux-x86_64-<sha256>
   Installs to `~/.local/bin` (override with `UCACHE_INSTALL_DIR`),
   verifies SHA-256 against the release `checksums.txt`, and defaults
   to the `latest` release (pass a version argument to pin one).
-  Windows: use the action, or build from source.
+  Windows: use the action. Building from source is for contributors
+  and custom runner images, not a general local install path.
 - **From source**: `cargo install --git https://github.com/ailuracollective/ucache --rev v0.1.0 --locked`
 
 ## Commands
@@ -92,20 +96,9 @@ present, and to local storage otherwise; `--backend` forces a choice.
 
 ## In CI
 
-With the binary on `PATH` (the composite actions below install it):
-
-```yaml
-- name: Restore cache
-  run: ucache restore
-- name: Build and test
-  run: cargo test --workspace
-- name: Save cache
-  if: always()
-  run: ucache save
-```
-
-Or via the thin composite actions, which download a checksum-verified
-release binary and run the same commands:
+The supported surface is the composite actions below: they compute the
+fingerprint key with a checksum-verified binary and delegate the
+transfer to the official `actions/cache` steps:
 
 ```yaml
 - uses: ailuracollective/ucache@v0.1.0   # id: ucache
@@ -117,11 +110,16 @@ release binary and run the same commands:
   with: { key: node-deps, files: "package-lock.json", path: node_modules }
 ```
 
+Running `ucache restore`/`save` directly from `run:` steps only makes
+sense on self-hosted runners that control their own environment (see
+`direct-cli.yml`); on hosted runners it cannot reach the cache service,
+and ucache refuses the implicit local fallback there.
+
 Runnable templates are in [`examples/`](examples/): Node, Go, Python, Rust
 (dependencies + compiled binary), parallel build/test/e2e jobs
 (`parallel-test-e2e.yml`), cached Rust toolchain and downloaded tool
-binaries (`rust-tools-cache.yml`), and direct CLI usage driven by
-`ucache.toml` (`direct-cli.yml`).
+binaries (`rust-tools-cache.yml`), and direct CLI usage on self-hosted
+runners driven by `ucache.toml` (`direct-cli.yml`).
 
 ## Fingerprints
 
@@ -143,7 +141,8 @@ and then re-save.)
 **Local** — `<cache-dir>/<cache-key>/archive.tar.gz` + `meta.json`.
 Root resolution: `--cache-dir` → `$UCACHE_CACHE_DIR` →
 `$XDG_CACHE_HOME/ucache` → `~/.cache/ucache` → `./.ucache-cache`.
-Purpose: local development and deterministic tests without a remote service.
+Purpose: deterministic tests and persistent self-hosted runners inside
+GitHub Actions — not a promoted end-user surface outside Actions.
 
 **GitHub Actions** — the runner's artifactcache protocol directly
 (`{base}_apis/artifactcache/`, Bearer `ACTIONS_RUNTIME_TOKEN`): lookup,
@@ -151,6 +150,10 @@ reserve, chunked `PATCH` uploads with `Content-Range`, commit. Keys are
 immutable server-side; concurrent saves of the same key resolve to exactly
 one stored entry. Scope/branch visibility is whatever the service grants
 the job token — entries are not assumed shareable across branches or PRs.
+The shipped actions delegate the transfer to the official
+`actions/cache` steps; the binary's own `restore`/`save` commands speak
+this protocol directly when invoked from a process that actually
+received the credentials.
 Auto-detection falls back to the local backend only outside GitHub
 Actions: inside Actions, an *implicit* local backend (cache-service
 credentials reach only action entry processes, never `run:` steps) is
@@ -168,7 +171,10 @@ fingerprint, declared paths, SHA-256 per file); local entries also carry
 the whole-archive SHA-256. Restore verifies the whole archive (locally),
 each file's checksum, and the metadata against the requested fingerprint
 **before** installing anything via a staging directory — a corrupt or
-incompatible entry fails with the destinations untouched.
+incompatible entry fails with the destinations untouched. That
+verification applies to the binary's restore/save path; the composite
+actions delegate transfer to `actions/cache`, where the fingerprint key
+is the integrity boundary instead of embedded per-file metadata.
 
 ## Framework notes (Coconsole validation)
 
@@ -186,7 +192,8 @@ fingerprint key: cache-service credentials are injected only into
 JavaScript action entry processes, never into composite `run:` steps
 (verified empirically), and those official steps are JavaScript actions.
 The binary's own restore/save commands speak the same protocols
-directly for non-Actions use.
+directly when invoked from a process that actually received the
+credentials; outside GitHub Actions that is not a supported workflow.
 
 ## Releasing (maintainers)
 
