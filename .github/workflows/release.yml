@@ -64,16 +64,11 @@ jobs:
         if: matrix.native
         shell: bash
         run: |
-          exe="target/${{ matrix.target }}/release/ucache"
-          [ -f "$exe.exe" ] && exe="$exe.exe"
-          "$exe" --version
+          cargo run --release --locked --quiet --target "${{ matrix.target }}" -- --version
       - name: Stage asset
         shell: bash
         run: |
-          mkdir -p dist
-          exe="target/${{ matrix.target }}/release/ucache"
-          [ -f "$exe.exe" ] && exe="$exe.exe"
-          cp "$exe" "dist/${{ matrix.asset }}"
+          cargo run --release --locked --quiet -- stage-binary --source-dir "target/${{ matrix.target }}/release" --out dist --target "${{ matrix.target }}"
           ls -l dist
       - name: Upload asset
         uses: actions/upload-artifact@v4
@@ -115,7 +110,8 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum ucache-* > checksums.txt
+          chmod +x ucache-linux-amd64
+          ./ucache-linux-amd64 checksums . > checksums.txt
           cat checksums.txt
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" ./* --clobber

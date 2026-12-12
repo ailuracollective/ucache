@@ -63,6 +63,9 @@ async function installBinary() {
     return resolved;
   }
 
+  // Asset naming mirrors support::release::asset_name_for_host in
+  // the Rust binary (its single tested definition). This copy exists
+  // only because the asset must be named before it can be downloaded.
   const platformMap = { linux: 'linux', darwin: 'darwin', win32: 'windows' };
   const archMap = { x64: 'amd64', arm64: 'arm64' };
   const osName = platformMap[process.platform];

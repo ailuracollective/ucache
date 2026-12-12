@@ -66,9 +66,7 @@ jobs:
         shell: bash
         run: |
           if [ ! -x .ucache-bin/ucache ] && [ ! -x .ucache-bin/ucache.exe ]; then
-            cargo build --release --locked
-            mkdir -p .ucache-bin
-            cp target/release/ucache .ucache-bin/ucache 2>/dev/null || cp target/release/ucache.exe .ucache-bin/ucache.exe
+            cargo run --release --locked --quiet -- stage-binary --out .ucache-bin
           fi
           ls -la .ucache-bin
       - name: Check formatting
@@ -80,9 +78,7 @@ jobs:
       - name: Build release binary from current source
         shell: bash
         run: |
-          cargo build --release --locked
-          mkdir -p .ucache-bin
-          cp target/release/ucache .ucache-bin/ucache 2>/dev/null || cp target/release/ucache.exe .ucache-bin/ucache.exe
+          cargo run --release --locked --quiet -- stage-binary --out .ucache-bin
       - name: Save toolchain and dependencies (ucache dogfood, compiled binary)
         if: always() && steps.ucache.outputs.cache-hit != 'true'
         uses: ./save

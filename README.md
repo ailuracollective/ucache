@@ -29,6 +29,11 @@ cache-key: deps-linux-x86_64-<sha256>
 | `ucache clear` | Remove local entries (single key, or `--all`). Unsupported on the GitHub backend. |
 | `ucache info` | Show metadata for the current entry (`--all` lists local entries). |
 | `ucache fingerprint` | Print the cache key for the declared files without touching any backend. |
+| `ucache asset-name [--target <triple>]` | Print the release asset name for a target triple (default: host). |
+| `ucache stage-binary --out <dir> [--source <path>] [--source-dir <dir>] [--target <triple>]` | Copy a built binary into place under its bare or release-asset name. |
+| `ucache checksums <dir>` | Print a `checksums.txt` manifest for a directory of assets. |
+
+The last three are workflow utilities (release staging and checksums), not cache operations.
 
 Common flags: `--key`, `--file` (repeatable), `--path` (repeatable),
 `--exclude` (repeatable glob), `--config`, `--backend local|github`,

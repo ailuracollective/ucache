@@ -17,11 +17,14 @@ macro_rules! impl_json_output {
 }
 pub(crate) use impl_json_output;
 
+pub mod asset_name;
+pub mod checksums;
 pub mod clear;
 pub mod fingerprint;
 pub mod info;
 pub mod restore;
 pub mod save;
+pub mod stage_binary;
 
 /// Flags every cache command accepts (config merges underneath them).
 #[derive(Debug, Default, coconsole::Args)]
@@ -102,6 +105,9 @@ pub fn run() -> ExitCode {
         commands.register(clear::COMMAND);
         commands.register(info::COMMAND);
         commands.register(fingerprint::COMMAND);
+        commands.register(asset_name::COMMAND);
+        commands.register(stage_binary::COMMAND);
+        commands.register(checksums::COMMAND);
     })
     .expect("ucache command composition is static and must not fail");
 

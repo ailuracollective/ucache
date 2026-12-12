@@ -12,6 +12,7 @@ pub mod error;
 pub mod fingerprint;
 pub mod meta;
 pub mod paths;
+pub mod release;
 pub mod temp;
 
 pub use error::CacheError;
