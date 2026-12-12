@@ -261,7 +261,9 @@ struct ReserveResponse {
 struct TwirpGetResponse {
     #[serde(default)]
     ok: bool,
-    #[serde(rename = "signedDownloadUrl", default)]
+    // The Go twirp service emits proto field names (snake_case);
+    // accept camelCase too, as the toolkit's generated client does.
+    #[serde(rename = "signed_download_url", alias = "signedDownloadUrl", default)]
     signed_download_url: String,
 }
 
@@ -269,7 +271,7 @@ struct TwirpGetResponse {
 struct TwirpCreateResponse {
     #[serde(default)]
     ok: bool,
-    #[serde(rename = "signedUploadUrl", default)]
+    #[serde(rename = "signed_upload_url", alias = "signedUploadUrl", default)]
     signed_upload_url: String,
     #[serde(default)]
     message: String,
@@ -622,7 +624,7 @@ impl GitHubBackend {
             serde_json::json!({
                 "key": key,
                 "version": version,
-                "sizeBytes": size.to_string(),
+                "size_bytes": size.to_string(),
             }),
         )?;
         if !finalized.ok {
@@ -817,9 +819,10 @@ mod tests {
         mock.expect_post_json()
             .withf(|url, _| url.contains("CreateCacheEntry"))
             .return_once(|_, _| {
+                // snake_case on the wire, exactly as the Go service sends it
                 Ok((
                     200,
-                    "{\"ok\":true,\"signedUploadUrl\":\"http://mock/upload\"}".to_string(),
+                    "{\"ok\":true,\"signed_upload_url\":\"http://mock/upload\"}".to_string(),
                 ))
             });
         mock.expect_put_signed()
@@ -828,9 +831,9 @@ mod tests {
         mock.expect_post_json()
             .withf(|url, body| {
                 url.contains("FinalizeCacheEntryUpload")
-                    && String::from_utf8_lossy(body).contains("\"sizeBytes\"")
+                    && String::from_utf8_lossy(body).contains("\"size_bytes\"")
             })
-            .return_once(|_, _| Ok((200, "{\"ok\":true,\"entryId\":\"7\"}".to_string())));
+            .return_once(|_, _| Ok((200, "{\"ok\":true,\"entry_id\":\"7\"}".to_string())));
 
         let backend = backend_v2(mock);
         let outcome = backend
