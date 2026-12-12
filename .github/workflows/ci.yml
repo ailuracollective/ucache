@@ -46,7 +46,6 @@ jobs:
           files: Cargo.lock
           path: |
             ~/.rustup/toolchains
-            ~/.cargo/bin
             ~/.cargo/registry
             ~/.cargo/git
             target
@@ -93,7 +92,6 @@ jobs:
           files: Cargo.lock
           path: |
             ~/.rustup/toolchains
-            ~/.cargo/bin
             ~/.cargo/registry
             ~/.cargo/git
             target
