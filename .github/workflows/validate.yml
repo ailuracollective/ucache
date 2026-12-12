@@ -1,0 +1,56 @@
+name: Validate
+
+# Fast structural checks for action/workflow/example YAML. Separate
+# from CI so docs-only changes still get this signal (and a green
+# required check) without paying for a full 3-OS compile matrix.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: validate action and example YAML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse YAML and syntax-check every run script
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import os, subprocess, tempfile, yaml, glob
+          files = ["action.yml", "save/action.yml"]
+          files += sorted(glob.glob(".github/workflows/*.yml"))
+          files += sorted(glob.glob("examples/*.yml"))
+          for path in files:
+              with open(path) as fh:
+                  doc = yaml.safe_load(fh)
+              assert isinstance(doc, dict), path
+              steps = []
+              if isinstance(doc.get("runs"), dict):
+                  steps += doc["runs"].get("steps", [])
+              if isinstance(doc.get("jobs"), dict):
+                  for job in doc["jobs"].values():
+                      if isinstance(job, dict):
+                          steps += job.get("steps", [])
+              for step in steps:
+                  script = step.get("run")
+                  if script:
+                      with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as t:
+                          t.write(script)
+                          tmp = t.name
+                      subprocess.run(["bash", "-n", tmp], check=True)
+                      os.unlink(tmp)
+              print(f"OK {path}")
+          PY

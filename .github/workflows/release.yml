@@ -8,15 +8,40 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  guard:
+    name: tag guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches Cargo.toml version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo "manual dispatch: skipping tag guard"
+            exit 0
+          fi
+          tag="${{ github.ref_name }}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag '$tag' is not a version tag (expected vX.Y.Z)"
+            exit 1
+          fi
+          cargo_version=$(grep -m1 '^version' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+          if [ "v$cargo_version" != "$tag" ]; then
+            echo "::error::tag $tag does not match Cargo.toml version $cargo_version (bump Cargo.toml before tagging)"
+            exit 1
+          fi
+          echo "tag guard OK: $tag"
+
   build:
     name: build ${{ matrix.asset }}
+    needs: guard
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -79,6 +104,7 @@ jobs:
 
   test:
     name: test (release gate)
+    needs: guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

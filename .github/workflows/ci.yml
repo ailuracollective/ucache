@@ -3,8 +3,27 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "examples/**"
+      - "odd/**"
+      - "LICENSE"
   pull_request:
+    types: [opened, synchronize, reopened]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "examples/**"
+      - "odd/**"
+      - "LICENSE"
   workflow_dispatch:
+
+# One active run per ref; superseded PR runs are cancelled, main
+# runs queue instead of cancelling each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -101,41 +120,3 @@ jobs:
           path: .ucache-bin
           key: ucache-bin-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
-  action-yaml:
-    name: validate action and example YAML
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Parse YAML and syntax-check every run script
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m pip install --quiet pyyaml
-          python3 - <<'PY'
-          import os, subprocess, tempfile, yaml
-          files = ["action.yml", "save/action.yml"]
-          files += sorted(
-              os.path.join("examples", f)
-              for f in os.listdir("examples") if f.endswith(".yml")
-          )
-          for path in files:
-              with open(path) as fh:
-                  doc = yaml.safe_load(fh)
-              assert isinstance(doc, dict), path
-              steps = []
-              if isinstance(doc.get("runs"), dict):
-                  steps += doc["runs"].get("steps", [])
-              if isinstance(doc.get("jobs"), dict):
-                  for job in doc["jobs"].values():
-                      if isinstance(job, dict):
-                          steps += job.get("steps", [])
-              for step in steps:
-                  script = step.get("run")
-                  if script:
-                      with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as t:
-                          t.write(script)
-                          tmp = t.name
-                      subprocess.run(["bash", "-n", tmp], check=True)
-                      os.unlink(tmp)
-              print(f"OK {path}")
-          PY
