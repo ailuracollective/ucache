@@ -20,6 +20,8 @@ use std::fmt;
 pub(crate) struct RestoreFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
+    #[flag(help = "Named [[cache]] entry to select from the config file")]
+    cache: Option<String>,
     #[flag(help = "Cache key/namespace (overrides config)")]
     key: Option<String>,
     #[flag(help = "Reference file determining cache validity; repeatable")]
@@ -40,6 +42,7 @@ impl RestoreFlags {
     fn common(&self) -> CommonFlags {
         CommonFlags {
             config: self.config.clone(),
+            cache: self.cache.clone(),
             key: self.key.clone(),
             file: self.file.clone(),
             path: self.path.clone(),

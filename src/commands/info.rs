@@ -11,6 +11,8 @@ use std::fmt;
 pub(crate) struct InfoFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
+    #[flag(help = "Named [[cache]] entry to select from the config file")]
+    cache: Option<String>,
     #[flag(help = "Cache key/namespace (overrides config)")]
     key: Option<String>,
     #[flag(help = "Reference file determining cache validity; repeatable")]
@@ -33,6 +35,7 @@ impl InfoFlags {
     fn common(&self) -> CommonFlags {
         CommonFlags {
             config: self.config.clone(),
+            cache: self.cache.clone(),
             key: self.key.clone(),
             file: self.file.clone(),
             path: self.path.clone(),
@@ -59,6 +62,7 @@ pub(crate) struct InfoEntry {
 pub(crate) struct InfoOutput {
     status: String,
     backend: String,
+    name: Option<String>,
     key: Option<String>,
     cache_key: Option<String>,
     fingerprint: Option<String>,
@@ -75,6 +79,9 @@ impl fmt::Display for InfoOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "status: {}", self.status)?;
         writeln!(f, "backend: {}", self.backend)?;
+        if let Some(name) = &self.name {
+            writeln!(f, "cache: {name}")?;
+        }
         if let Some(cache_key) = &self.cache_key {
             writeln!(f, "cache-key: {cache_key}")?;
         }
@@ -130,6 +137,7 @@ fn info(#[args] flags: InfoFlags) -> Result<InfoOutput, CommandError> {
                 "not_found".into()
             },
             backend: backend.kind().as_str().to_string(),
+            name: None,
             key: None,
             cache_key: None,
             fingerprint: None,
@@ -149,6 +157,7 @@ fn info(#[args] flags: InfoFlags) -> Result<InfoOutput, CommandError> {
         Some(stored) => InfoOutput {
             status: "ok".to_string(),
             backend: backend.kind().as_str().to_string(),
+            name: resolved.name.clone(),
             key: Some(fp.key),
             cache_key: Some(fp.cache_key),
             fingerprint: Some(fp.fingerprint),
@@ -170,6 +179,7 @@ fn info(#[args] flags: InfoFlags) -> Result<InfoOutput, CommandError> {
         None => InfoOutput {
             status: "not_found".to_string(),
             backend: backend.kind().as_str().to_string(),
+            name: resolved.name.clone(),
             key: Some(fp.key),
             cache_key: Some(fp.cache_key),
             fingerprint: Some(fp.fingerprint),

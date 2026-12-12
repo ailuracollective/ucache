@@ -469,3 +469,49 @@ fn changing_declared_paths_does_not_invalidate_the_entry() {
         "keep\n"
     );
 }
+
+#[test]
+fn named_caches_in_one_config_file_are_independent() {
+    let fx = seeded("multicache");
+    fx.write("package-lock.json", "{}\n");
+    fx.write("node_modules/leftpad/index.js", "module.exports = 1\n");
+    fx.write(
+        "ucache.toml",
+        "version = 1\n\n[[cache]]\nname = \"web\"\nkey = \"web-deps\"\nfiles = [\"package-lock.json\"]\npaths = [\"node_modules\"]\n\n[[cache]]\nname = \"api\"\nkey = \"api-deps\"\nfiles = [\"Cargo.lock\"]\npaths = [\"target\"]\n",
+    );
+
+    let saved = fx.run(&["save", "--config", "ucache.toml", "--cache", "web"]);
+    assert_eq!(code(&saved), 0, "{}", text(&saved));
+    assert!(
+        stdout(&saved).contains("status: saved"),
+        "{}",
+        stdout(&saved)
+    );
+
+    fs::remove_dir_all(fx.ws.join("node_modules")).unwrap();
+    fs::remove_dir_all(fx.ws.join("target")).unwrap();
+
+    let restored = fx.run(&["restore", "--config", "ucache.toml", "--cache", "web"]);
+    assert_eq!(code(&restored), 0, "{}", text(&restored));
+    assert!(
+        stdout(&restored).contains("status: hit"),
+        "{}",
+        stdout(&restored)
+    );
+    assert_eq!(
+        fs::read_to_string(fx.ws.join("node_modules/leftpad/index.js")).unwrap(),
+        "module.exports = 1\n"
+    );
+    assert!(
+        !fx.ws.join("target").exists(),
+        "api paths must not leak into the web restore"
+    );
+
+    let miss = fx.run(&["restore", "--config", "ucache.toml", "--cache", "api"]);
+    assert_eq!(code(&miss), 0, "{}", text(&miss));
+    assert!(
+        stdout(&miss).contains("status: miss"),
+        "api was never saved: {}",
+        stdout(&miss)
+    );
+}

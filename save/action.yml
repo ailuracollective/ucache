@@ -24,13 +24,13 @@ description: Save cache paths to the GitHub Actions cache under the current fing
 inputs:
   key:
     description: Cache key namespace; must match the restore action.
-    required: true
+    required: false
   files:
     description: Reference files determining cache validity, one per line.
-    required: true
+    required: false
   path:
     description: Cache path(s) to save (files or directories), one per line.
-    required: true
+    required: false
   exclude:
     description: >-
       Optional exclusion globs applied to the cached paths, one per line.
@@ -50,6 +50,17 @@ inputs:
     description: >-
       Path to an already-compiled ucache binary (e.g. built earlier in
       the same job). When set, no release binary is downloaded.
+    required: false
+    default: ""
+  config:
+    description: >-
+      Path to ucache.toml. When set, key/files/path become optional
+      overrides and the cache paths are derived from the resolved
+      config (selected entry via `cache`).
+    required: false
+    default: ""
+  cache:
+    description: Named [[cache]] entry to select when the config defines several.
     required: false
     default: ""
 
@@ -151,6 +162,8 @@ runs:
         UCACHE_FILES: ${{ inputs.files }}
         UCACHE_PATHS: ${{ inputs.path }}
         UCACHE_EXCLUDE: ${{ inputs.exclude }}
+        UCACHE_CONFIG: ${{ inputs.config }}
+        UCACHE_CACHE_NAME: ${{ inputs.cache }}
         UCACHE_ALLOW_MISSING: ${{ inputs.allow-missing-files }}
       run: |
         set -eo pipefail
@@ -164,7 +177,22 @@ runs:
         [ "$UCACHE_ALLOW_MISSING" = "true" ] && allow_args=(--allow-missing)
         true
 
-        json=$("$UCACHE_BIN" --json fingerprint --key "$UCACHE_KEY" "${file_args[@]}" "${allow_args[@]}")
+        config_args=()
+        key_args=()
+        if [ -n "$UCACHE_CONFIG" ]; then
+          config_args=(--config "$UCACHE_CONFIG")
+          [ -n "$UCACHE_CACHE_NAME" ] && config_args+=(--cache "$UCACHE_CACHE_NAME")
+          true
+        else
+          if [ -z "$UCACHE_KEY" ] || [ -z "$UCACHE_FILES" ] || [ -z "$UCACHE_PATHS" ]; then
+            echo "::error::ucache: key, files and path are required unless config is set"
+            exit 1
+          fi
+        fi
+        [ -n "$UCACHE_KEY" ] && key_args=(--key "$UCACHE_KEY")
+        true
+
+        json=$("$UCACHE_BIN" --json fingerprint "${config_args[@]}" "${key_args[@]}" "${file_args[@]}" "${allow_args[@]}")
         cache_key=$(printf '%s' "$json" | sed -n 's/.*"cache_key":"\([^"]*\)".*/\1/p')
         fingerprint=$(printf '%s' "$json" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')
         {
@@ -173,16 +201,30 @@ runs:
         } >> "$GITHUB_OUTPUT"
         {
           echo "cache-paths<<UCACHE_PATHS"
-          while IFS= read -r line || [ -n "$line" ]; do
-            line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-            [ -n "$line" ] && printf '%s\n' "$line"
-            true
-          done <<< "$UCACHE_PATHS"
-          while IFS= read -r line || [ -n "$line" ]; do
-            line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-            [ -n "$line" ] && printf '!%s\n' "$line"
-            true
-          done <<< "$UCACHE_EXCLUDE"
+          if [ -n "$UCACHE_CONFIG" ]; then
+            # Paths/excludes come from the resolved config via the
+            # fingerprint output. (Paths containing commas or quotes
+            # need the explicit path/exclude inputs instead.)
+            printf '%s' "$json" | sed -n 's/.*"paths":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | sed 's/^"//; s/"$//; s/^ //; s/ $//' | while IFS= read -r p || [ -n "$p" ]; do
+              [ -n "$p" ] && printf '%s\n' "$p"
+              true
+            done
+            printf '%s' "$json" | sed -n 's/.*"exclude":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | sed 's/^"//; s/"$//; s/^ //; s/ $//' | while IFS= read -r e || [ -n "$e" ]; do
+              [ -n "$e" ] && printf '!%s\n' "$e"
+              true
+            done
+          else
+            while IFS= read -r line || [ -n "$line" ]; do
+              line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+              [ -n "$line" ] && printf '%s\n' "$line"
+              true
+            done <<< "$UCACHE_PATHS"
+            while IFS= read -r line || [ -n "$line" ]; do
+              line=$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+              [ -n "$line" ] && printf '!%s\n' "$line"
+              true
+            done <<< "$UCACHE_EXCLUDE"
+          fi
           echo "UCACHE_PATHS"
         } >> "$GITHUB_OUTPUT"
         echo "ucache cache key: $cache_key" >> "$GITHUB_STEP_SUMMARY"

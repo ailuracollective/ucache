@@ -31,6 +31,8 @@ pub mod stage_binary;
 pub(crate) struct CommonFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     pub config: Option<String>,
+    #[flag(help = "Named [[cache]] entry to select from the config file")]
+    pub cache: Option<String>,
     #[flag(help = "Cache key/namespace (overrides config)")]
     pub key: Option<String>,
     #[flag(help = "Reference file determining cache validity; repeatable")]
@@ -50,6 +52,7 @@ pub(crate) struct CommonFlags {
 impl CommonFlags {
     pub fn overrides(&self) -> crate::support::config::Overrides {
         crate::support::config::Overrides {
+            cache: self.cache.clone(),
             key: self.key.clone(),
             files: self.file.clone(),
             paths: self.path.clone(),

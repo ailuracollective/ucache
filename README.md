@@ -94,6 +94,30 @@ reason named. The backend defaults to GitHub Actions when
 `ACTIONS_CACHE_URL`/`ACTIONS_RESULTS_URL` and `ACTIONS_RUNTIME_TOKEN` are
 present, and to local storage otherwise; `--backend` forces a choice.
 
+Several independent caches can live in one file as named `[[cache]]`
+entries — the monorepo shape. Each entry has its own `key`, `files`,
+`paths`, and `exclude`; select one per invocation with `--cache <name>`
+(the actions accept `config` + `cache` inputs the same way):
+
+```toml
+[[cache]]
+name = "web"
+key = "web-deps"
+files = ["package-lock.json"]
+paths = ["node_modules"]
+
+[[cache]]
+name = "api"
+key = "api-deps"
+files = ["Cargo.lock"]
+paths = ["target"]
+```
+
+Entries are independent: changing one component's lockfile invalidates
+only its entry. A multi-entry file without a selector is an error that
+lists the available names. A legacy single `[cache]` table keeps working
+and stays selectable when it carries a `name`.
+
 ## In CI
 
 The supported surface is the composite actions below: they compute the
@@ -119,7 +143,8 @@ Runnable templates are in [`examples/`](examples/): Node, Go, Python, Rust
 (dependencies + compiled binary), parallel build/test/e2e jobs
 (`parallel-test-e2e.yml`), cached Rust toolchain and downloaded tool
 binaries (`rust-tools-cache.yml`), and direct CLI usage on self-hosted
-runners driven by `ucache.toml` (`direct-cli.yml`).
+runners driven by `ucache.toml` (`direct-cli.yml`), and a multi-language
+monorepo splitting independent caches by component (`monorepo.yml`).
 
 ## Fingerprints
 

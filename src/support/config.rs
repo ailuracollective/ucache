@@ -21,7 +21,7 @@
 
 use super::error::{CacheError, Result};
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Default config file name looked up in the working directory.
 pub const DEFAULT_CONFIG: &str = "ucache.toml";
@@ -88,16 +88,13 @@ pub(crate) fn implicit_local_in_github_actions(
     backend == BackendKind::Local && !backend_explicit && in_gha
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ConfigFile {
-    version: u32,
-    cache: CacheSection,
-}
-
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CacheSection {
+    /// Optional entry name, required when a file defines several
+    /// `[[cache]]` entries; selected with `--cache <name>`.
+    #[serde(default)]
+    name: Option<String>,
     key: String,
     #[serde(default)]
     files: Vec<String>,
@@ -116,6 +113,8 @@ struct CacheSection {
 /// empty override, which is fine: an empty file list is invalid anyway).
 #[derive(Debug, Default, Clone)]
 pub struct Overrides {
+    /// Named `[[cache]]` entry to select from the config file.
+    pub cache: Option<String>,
     pub key: Option<String>,
     pub files: Vec<String>,
     pub paths: Vec<String>,
@@ -127,6 +126,8 @@ pub struct Overrides {
 /// Fully resolved, merged configuration for one invocation.
 #[derive(Debug, Clone)]
 pub struct ResolvedConfig {
+    /// Selected entry name (`None` for a legacy single `[cache]`).
+    pub name: Option<String>,
     pub key: String,
     pub files: Vec<String>,
     pub paths: Vec<String>,
@@ -169,23 +170,11 @@ pub fn load(config_flag: Option<&str>, overrides: &Overrides) -> Result<Resolved
         }
     };
 
-    let mut section = CacheSection::default();
+    let mut sections = vec![CacheSection::default()];
     if let Some(text) = text {
-        let parsed: ConfigFile = toml::from_str(&text).map_err(|e| {
-            let where_ = path
-                .as_deref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| DEFAULT_CONFIG.to_string());
-            CacheError::usage(format!("invalid config {where_}: {e}"))
-        })?;
-        if parsed.version != SUPPORTED_VERSION {
-            return Err(CacheError::usage(format!(
-                "unsupported config version {} (expected {SUPPORTED_VERSION})",
-                parsed.version
-            )));
-        }
-        section = parsed.cache;
+        sections = parse_config(&text, path.as_deref())?;
     }
+    let section = select_section(&sections, overrides.cache.as_deref(), path.as_deref())?;
 
     let key = overrides.key.clone().unwrap_or(section.key);
     if key.trim().is_empty() {
@@ -220,6 +209,7 @@ pub fn load(config_flag: Option<&str>, overrides: &Overrides) -> Result<Resolved
         .map(PathBuf::from);
 
     Ok(ResolvedConfig {
+        name: section.name.clone(),
         key,
         files,
         paths,
@@ -228,6 +218,104 @@ pub fn load(config_flag: Option<&str>, overrides: &Overrides) -> Result<Resolved
         backend_explicit,
         cache_dir,
     })
+}
+
+fn config_where(path: Option<&Path>) -> String {
+    path.map(|p| p.display().to_string())
+        .unwrap_or_else(|| DEFAULT_CONFIG.to_string())
+}
+
+/// Parse config text into one section per cache entry: a legacy
+/// single `[cache]` table yields one unnamed section, while
+/// `[[cache]]` yields one per entry (each must be named).
+fn parse_config(text: &str, path: Option<&Path>) -> Result<Vec<CacheSection>> {
+    let where_ = config_where(path);
+    let invalid =
+        |message: String| CacheError::usage(format!("invalid config {where_}: {message}"));
+    let value: toml::Value = toml::from_str(text).map_err(|e| invalid(e.to_string()))?;
+    let table = value
+        .as_table()
+        .ok_or_else(|| invalid("top level must be a table".to_string()))?;
+    for key in table.keys() {
+        if key != "version" && key != "cache" {
+            return Err(invalid(format!("unknown field '{key}'")));
+        }
+    }
+    let version = table
+        .get("version")
+        .and_then(toml::Value::as_integer)
+        .ok_or_else(|| invalid(format!("missing version (expected {SUPPORTED_VERSION})")))?;
+    if version != i64::from(SUPPORTED_VERSION) {
+        return Err(CacheError::usage(format!(
+            "unsupported config version {version} (expected {SUPPORTED_VERSION})"
+        )));
+    }
+    let section_from = |item: &toml::Value| -> Result<CacheSection> {
+        CacheSection::deserialize(item.clone()).map_err(|e| invalid(e.to_string()))
+    };
+    match table.get("cache") {
+        None => Ok(vec![CacheSection::default()]),
+        Some(toml::Value::Table(_)) => Ok(vec![section_from(table.get("cache").unwrap())?]),
+        Some(toml::Value::Array(items)) => {
+            if items.is_empty() {
+                return Err(invalid("cache array is empty".to_string()));
+            }
+            items.iter().map(section_from).collect()
+        }
+        Some(_) => Err(invalid(
+            "cache must be a table ([cache]) or an array of tables ([[cache]])".to_string(),
+        )),
+    }
+}
+
+/// Pick the section to operate on: the `--cache` selection when
+/// given, the only section when there is exactly one, otherwise an
+/// error listing the available names.
+fn select_section(
+    sections: &[CacheSection],
+    want: Option<&str>,
+    path: Option<&Path>,
+) -> Result<CacheSection> {
+    let where_ = config_where(path);
+    if sections.len() > 1 {
+        let mut seen: Vec<String> = Vec::new();
+        for section in sections {
+            match &section.name {
+                Some(name) if !name.trim().is_empty() => {
+                    if seen.contains(name) {
+                        return Err(CacheError::usage(format!(
+                            "duplicate cache name '{name}' in {where_}"
+                        )));
+                    }
+                    seen.push(name.clone());
+                }
+                _ => {
+                    return Err(CacheError::usage(format!(
+                        "every [[cache]] entry in {where_} needs a name"
+                    )));
+                }
+            }
+        }
+    }
+    let names: Vec<String> = sections.iter().filter_map(|s| s.name.clone()).collect();
+    match want {
+        Some(want) => sections
+            .iter()
+            .find(|s| s.name.as_deref() == Some(want))
+            .cloned()
+            .ok_or_else(|| {
+                CacheError::usage(if names.is_empty() {
+                    format!("unknown cache '{want}' in {where_}: this config has a single unnamed cache")
+                } else {
+                    format!("unknown cache '{want}' in {where_} (available: {})", names.join(", "))
+                })
+            }),
+        None if sections.len() == 1 => Ok(sections[0].clone()),
+        None => Err(CacheError::usage(format!(
+            "multiple caches defined in {where_} ({}): pass --cache <name> to select one",
+            names.join(", ")
+        ))),
+    }
 }
 
 impl ResolvedConfig {
@@ -351,6 +439,49 @@ mod tests {
             false,
             true
         ));
+    }
+
+    #[test]
+    fn selects_named_cache_entries() {
+        let dir = tempfile_self();
+        let cfg = write(
+            &dir,
+            "ucache.toml",
+            "version = 1\n\n[[cache]]\nname = \"web\"\nkey = \"web-deps\"\nfiles = [\"package-lock.json\"]\npaths = [\"node_modules\"]\n\n[[cache]]\nname = \"api\"\nkey = \"api-deps\"\nfiles = [\"Cargo.lock\"]\npaths = [\"target\"]\n",
+        );
+        let path_s = cfg.to_string_lossy().into_owned();
+
+        let web = load(
+            Some(&path_s),
+            &Overrides {
+                cache: Some("web".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(web.name.as_deref(), Some("web"));
+        assert_eq!(web.key, "web-deps");
+        assert_eq!(web.paths, vec!["node_modules".to_string()]);
+
+        let ambiguous = load(Some(&path_s), &Overrides::default()).unwrap_err();
+        assert!(
+            ambiguous.to_string().contains("--cache <name>"),
+            "{ambiguous}"
+        );
+
+        let unknown = load(
+            Some(&path_s),
+            &Overrides {
+                cache: Some("nope".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            unknown.to_string().contains("available: web, api"),
+            "{unknown}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn tempfile_self() -> PathBuf {

@@ -1,0 +1,116 @@
+# Example: multi-language monorepo — one ucache.toml with a named
+# [[cache]] entry per component, so each ecosystem invalidates only
+# its own entry. Commit this ucache.toml at your repo root:
+#
+#   version = 1
+#
+#   [[cache]]
+#   name = "web"
+#   key = "web-deps"
+#   files = ["apps/web/package.json", "apps/web/package-lock.json"]
+#   paths = ["apps/web/node_modules"]
+#
+#   [[cache]]
+#   name = "api"
+#   key = "api-deps"
+#   files = ["services/api/Cargo.toml", "services/api/Cargo.lock"]
+#   paths = ["~/.cargo/registry", "services/api/target"]
+#   exclude = ["services/api/target/debug/incremental/**"]
+#
+#   [[cache]]
+#   name = "worker"
+#   key = "worker-deps"
+#   files = ["workers/go.mod", "workers/go.sum"]
+#   paths = ["~/go/pkg/mod"]
+#
+# Copy into .github/workflows/ and adjust component paths/commands.
+
+name: CI (monorepo)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: workers/go.mod
+
+      - name: Restore web cache
+        id: web
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          config: ucache.toml
+          cache: web
+
+      - name: Restore api cache
+        id: api
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          config: ucache.toml
+          cache: api
+
+      - name: Restore worker cache
+        id: worker
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          config: ucache.toml
+          cache: worker
+
+      - name: Install web dependencies (only on a cache miss)
+        if: steps.web.outputs.cache-hit != 'true'
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Build api (only on a cache miss)
+        if: steps.api.outputs.cache-hit != 'true'
+        run: cargo build --locked --manifest-path services/api/Cargo.toml
+
+      - name: Download worker modules (only on a cache miss)
+        if: steps.worker.outputs.cache-hit != 'true'
+        working-directory: workers
+        run: go mod download
+
+      - name: Save web cache
+        if: always() && steps.web.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          config: ucache.toml
+          cache: web
+
+      - name: Save api cache
+        if: always() && steps.api.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          config: ucache.toml
+          cache: api
+
+      - name: Save worker cache
+        if: always() && steps.worker.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          config: ucache.toml
+          cache: worker
+
+      - name: Test web
+        working-directory: apps/web
+        run: npm test
+
+      - name: Test api
+        run: cargo test --locked --manifest-path services/api/Cargo.toml
+
+      - name: Test worker
+        working-directory: workers
+        run: go test ./...

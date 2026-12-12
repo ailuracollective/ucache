@@ -11,6 +11,8 @@ use std::fmt;
 pub(crate) struct FingerprintFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
+    #[flag(help = "Named [[cache]] entry to select from the config file")]
+    cache: Option<String>,
     #[flag(help = "Cache key/namespace (overrides config)")]
     key: Option<String>,
     #[flag(help = "Reference file determining cache validity; repeatable")]
@@ -29,6 +31,8 @@ pub(crate) struct FingerprintOutput {
     cache_key: String,
     fingerprint: String,
     files: Vec<String>,
+    paths: Vec<String>,
+    exclude: Vec<String>,
     os: String,
     arch: String,
 }
@@ -51,6 +55,7 @@ impl fmt::Display for FingerprintOutput {
 #[command]
 fn fingerprint(#[args] flags: FingerprintFlags) -> Result<FingerprintOutput, CommandError> {
     let overrides = Overrides {
+        cache: flags.cache,
         key: flags.key,
         files: flags.file,
         ..Default::default()
@@ -67,6 +72,8 @@ fn fingerprint(#[args] flags: FingerprintFlags) -> Result<FingerprintOutput, Com
         cache_key: fp.cache_key,
         fingerprint: fp.fingerprint,
         files: fp.files,
+        paths: resolved.paths.clone(),
+        exclude: resolved.exclude.clone(),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
     })
