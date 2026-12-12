@@ -1,0 +1,51 @@
+# Example: Go — cache the module cache (`~/go/pkg/mod`), reused only
+# while go.mod + go.sum are unchanged.
+# Copy into .github/workflows/ and adjust the build/test steps.
+
+name: CI (go)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Restore module cache
+        id: ucache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: go-deps
+          files: |
+            go.mod
+            go.sum
+          path: ~/go/pkg/mod
+
+      - name: Download modules (only on a cache miss)
+        if: steps.ucache.outputs.cache-hit != 'true'
+        run: go mod download
+
+      - name: Save module cache
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          key: go-deps
+          files: |
+            go.mod
+            go.sum
+          path: ~/go/pkg/mod
+
+      - name: Build and test
+        run: |
+          go build ./...
+          go test ./...

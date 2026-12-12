@@ -1,0 +1,65 @@
+# Example: Rust — cache dependency installation (~/.cargo/registry,
+# ~/.cargo/git) and compiled artifacts (target/, including the release
+# binary). The fingerprint is driven by Cargo.lock + Cargo.toml, so
+# dependency changes invalidate; cargo itself rebuilds any crate whose
+# sources changed even when target/ was restored.
+# Copy into .github/workflows/ and adjust binary name / test steps.
+
+name: CI (rust)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore dependencies and build artifacts
+        id: ucache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: rust-app
+          files: |
+            Cargo.toml
+            Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+
+      - name: Build release binary (only on a cache miss)
+        if: steps.ucache.outputs.cache-hit != 'true'
+        run: cargo build --release --locked
+
+      - name: Save dependencies and build artifacts
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          key: rust-app
+          files: |
+            Cargo.toml
+            Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+            target/release/incremental/**
+
+      # The restored (or just-built) binary is what consumers run:
+      # adjust the path/name and arguments to your crate.
+      - name: Run the compiled binary
+        run: ./target/release/your-app --version

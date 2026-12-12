@@ -1,0 +1,49 @@
+# Example: Node.js — cache `node_modules`, reused only while
+# package.json + package-lock.json are unchanged.
+# Copy into .github/workflows/ and adjust the test step.
+
+name: CI (node)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Restore node_modules
+        id: ucache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: node-deps
+          files: |
+            package.json
+            package-lock.json
+          path: node_modules
+
+      - name: Install dependencies (only on a cache miss)
+        if: steps.ucache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Save node_modules to cache
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          key: node-deps
+          files: |
+            package.json
+            package-lock.json
+          path: node_modules
+
+      - name: Test
+        run: npm test

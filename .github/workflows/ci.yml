@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # Dogfooding with the binary compiled in this job, not the
+      # released one: a previous run's binary (restored via the
+      # official cache by prefix) bootstraps the restore, then the
+      # current-source binary built below performs the save. The
+      # wrapper actions still provide the credentials, because only
+      # action entry processes receive them (run: steps do not).
+      - name: Restore ucache binary bootstrap
+        id: ucache-bin
+        uses: actions/cache/restore@v4
+        with:
+          path: .ucache-bin
+          key: ucache-bin-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            ucache-bin-${{ runner.os }}-${{ runner.arch }}-
+      - name: Build ucache if no cached binary
+        shell: bash
+        run: |
+          if [ ! -x .ucache-bin/ucache ] && [ ! -x .ucache-bin/ucache.exe ]; then
+            cargo build --release --locked
+            mkdir -p .ucache-bin
+            cp target/release/ucache .ucache-bin/ucache 2>/dev/null || cp target/release/ucache.exe .ucache-bin/ucache.exe
+          fi
+          ls -la .ucache-bin
+      - name: Restore cache (ucache dogfood, compiled binary)
+        id: ucache
+        uses: ./
+        with:
+          binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
+          key: ci-test
+          files: Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Build release binary from current source
+        shell: bash
+        run: |
+          cargo build --release --locked
+          mkdir -p .ucache-bin
+          cp target/release/ucache .ucache-bin/ucache 2>/dev/null || cp target/release/ucache.exe .ucache-bin/ucache.exe
+      - name: Save cache (ucache dogfood, compiled binary)
+        if: always() && steps.ucache.outputs.cache-hit != 'true'
+        uses: ./save
+        with:
+          binary-path: ${{ runner.os == 'Windows' && '.ucache-bin/ucache.exe' || '.ucache-bin/ucache' }}
+          key: ci-test
+          files: Cargo.lock
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          exclude: |
+            target/debug/incremental/**
+      - name: Save ucache binary for next runs
+        if: steps.ucache-bin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ucache-bin
+          key: ucache-bin-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+
+  action-yaml:
+    name: validate action and example YAML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse YAML and syntax-check every run script
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import os, subprocess, tempfile, yaml
+          files = ["action.yml", "save/action.yml"]
+          files += sorted(
+              os.path.join("examples", f)
+              for f in os.listdir("examples") if f.endswith(".yml")
+          )
+          for path in files:
+              with open(path) as fh:
+                  doc = yaml.safe_load(fh)
+              assert isinstance(doc, dict), path
+              steps = []
+              if isinstance(doc.get("runs"), dict):
+                  steps += doc["runs"].get("steps", [])
+              if isinstance(doc.get("jobs"), dict):
+                  for job in doc["jobs"].values():
+                      if isinstance(job, dict):
+                          steps += job.get("steps", [])
+              for step in steps:
+                  script = step.get("run")
+                  if script:
+                      with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as t:
+                          t.write(script)
+                          tmp = t.name
+                      subprocess.run(["bash", "-n", tmp], check=True)
+                      os.unlink(tmp)
+              print(f"OK {path}")
+          PY

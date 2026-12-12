@@ -1,0 +1,50 @@
+# Example: Python — cache the whole `.venv`, reused only while
+# requirements.txt is unchanged. The Python version is pinned by
+# setup-python so a restored venv always matches its interpreter.
+# Copy into .github/workflows/ and adjust the test step.
+
+name: CI (python)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore virtualenv
+        id: ucache
+        uses: ailuracollective/ucache@v0.1.0
+        with:
+          key: py-deps
+          files: |
+            requirements.txt
+          path: .venv
+
+      - name: Create virtualenv and install (only on a cache miss)
+        if: steps.ucache.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+
+      - name: Save virtualenv to cache
+        if: steps.ucache.outputs.cache-hit != 'true'
+        uses: ailuracollective/ucache/save@v0.1.0
+        with:
+          key: py-deps
+          files: |
+            requirements.txt
+          path: .venv
+
+      - name: Test
+        run: .venv/bin/python -m pytest

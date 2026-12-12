@@ -1,0 +1,34 @@
+[package]
+name = "ucache"
+version = "0.1.0"
+edition = "2021"
+description = "Universal file cache: fingerprint declared reference files and restore/save cache paths through a local or GitHub Actions backend."
+license = "MIT"
+repository = "https://github.com/ailuracollective/ucache"
+
+[[bin]]
+name = "ucache"
+path = "src/action.rs"
+
+[dependencies]
+# ailuracollective/coconsole — declarative Rust console framework.
+# Pinned by full commit rev (the workspace is publish = false, so it is
+# consumed from GitHub, never from crates.io). The `json` feature installs
+# the framework's --json machine-output layer. Bump deliberately: change
+# the rev and re-run `cargo test` + regenerate Cargo.lock.
+coconsole = { git = "https://github.com/ailuracollective/coconsole", rev = "9ef6f964fdb6bcb37901a3a3a52044932df94b72", features = ["json"] }
+# Mature building blocks, each with one job:
+flate2 = "1" # gzip for cache archives
+glob = "0.3" # exclusion pattern matching
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11" # SHA-256 fingerprints and integrity
+tar = "0.4" # archive creation/extraction with permissions
+toml = "0.8" # ucache.toml parsing (coconsole-config is only a scaffold)
+ureq = "3" # sync HTTP client for the GitHub Actions cache protocol
+
+[dev-dependencies]
+mockall = "0.14"
+
+[profile.release]
+strip = true

@@ -1,0 +1,60 @@
+# ucache-save — persist cache paths through the GitHub Actions cache
+# protocol via a single `ucache save` invocation. Run it after the
+# install step, typically only when restore reported a miss:
+#
+#   - uses: ailuracollective/ucache@v0.1.0   # id: ucache
+#   - if: steps.ucache.outputs.cache-hit != 'true'
+#     run: npm ci
+#   - if: steps.ucache.outputs.cache-hit != 'true'
+#     uses: ailuracollective/ucache/save@v0.1.0
+#
+# Cache keys are immutable: if the entry already exists the binary
+# reports status "exists" and overwrites nothing. Like the root
+# action this is a JavaScript action so the runner-injected cache
+# credentials reach the binary (see ../dist/index.js).
+
+name: ucache-save
+description: Save cache paths to the GitHub Actions cache under the current fingerprint.
+
+inputs:
+  key:
+    description: Cache key namespace; must match the restore action.
+    required: true
+  files:
+    description: Reference files determining cache validity, one per line.
+    required: true
+  path:
+    description: Cache path(s) to save (files or directories), one per line.
+    required: true
+  exclude:
+    description: Optional exclusion glob(s) applied to cache paths, one per line.
+    required: false
+    default: ""
+  version:
+    description: >-
+      Release tag of the `ucache` binary to download. Empty derives it
+      from this action's ref (version tag) or falls back to `latest`.
+    required: false
+    default: ""
+  allow-missing-files:
+    description: Hash listed reference files that do not exist as absent instead of failing.
+    required: false
+    default: "false"
+  binary-path:
+    description: >-
+      Path to an already-compiled ucache binary (e.g. built earlier in
+      the same job). When set, no release binary is downloaded.
+    required: false
+    default: ""
+
+outputs:
+  status:
+    description: '`saved` when a new entry was stored, `exists` when the immutable key was already taken.'
+  cache-key:
+    description: The exact backend cache key for this fingerprint.
+  fingerprint:
+    description: SHA-256 hex fingerprint of the reference files.
+
+runs:
+  using: node20
+  main: dist/index.js

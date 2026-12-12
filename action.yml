@@ -1,0 +1,68 @@
+# ucache — restore cache paths through the GitHub Actions cache
+# protocol, via the `ucache` binary (which may also be run directly).
+#
+# This is a JavaScript action (not composite) on purpose: the runner
+# injects the cache-service credentials only into an action entry
+# process, never into composite `run:` steps. dist/index.js downloads
+# the checksum-verified release binary and runs `ucache restore` with
+# that environment inherited. On a miss the binary exits 0 with
+# status "miss" so workflows can install fresh state and persist it
+# with the sibling `save` action.
+
+name: ucache
+description: >-
+  Restore cache paths from the GitHub Actions cache when the declared
+  reference files still match; report a miss otherwise.
+branding:
+  icon: archive
+  color: blue
+
+inputs:
+  key:
+    description: Cache key namespace (for example `node-deps`, `go-deps`).
+    required: true
+  files:
+    description: >-
+      Reference files determining cache validity, one per line.
+    required: true
+  path:
+    description: >-
+      Cache path(s) to restore (files or directories), one per line.
+    required: true
+  exclude:
+    description: >-
+      Optional exclusion glob(s) applied to cache paths, one per line.
+    required: false
+    default: ""
+  version:
+    description: >-
+      Release tag of the `ucache` binary to download (for example
+      `v0.1.0` or `latest`). Empty (the default) downloads the release
+      matching this action's ref when it is a version tag, and
+      `latest` otherwise.
+    required: false
+    default: ""
+  allow-missing-files:
+    description: Hash listed reference files that do not exist as absent instead of failing.
+    required: false
+    default: "false"
+  binary-path:
+    description: >-
+      Path to an already-compiled ucache binary (e.g. built earlier in
+      the same job). When set, no release binary is downloaded.
+    required: false
+    default: ""
+
+outputs:
+  status:
+    description: '`hit` when an entry was restored, `miss` otherwise.'
+  cache-hit:
+    description: '`true` exactly when status is `hit`.'
+  cache-key:
+    description: The exact backend cache key for this fingerprint.
+  fingerprint:
+    description: SHA-256 hex fingerprint of the reference files.
+
+runs:
+  using: node20
+  main: dist/index.js

@@ -1,0 +1,164 @@
+# ucache
+
+[![CI](https://github.com/ailuracollective/ucache/actions/workflows/ci.yml/badge.svg)](https://github.com/ailuracollective/ucache/actions/workflows/ci.yml)
+[![Release](https://github.com/ailuracollective/ucache/actions/workflows/release.yml/badge.svg)](https://github.com/ailuracollective/ucache/actions/workflows/release.yml)
+
+> [!WARNING]
+> **Experimental — do not use in production.** `ucache` is a real-world
+> validation exercise for [Coconsole](https://github.com/ailuracollective/coconsole):
+> its APIs, behavior, and the GitHub Action may change without notice.
+> We do not recommend using the action yet.
+
+Universal file cache: fingerprint the files you declare, restore and save
+cache paths through a **local** or **GitHub Actions** backend. Language
+agnostic by design — you declare which files determine cache validity and
+which paths to cache; `ucache` never guesses languages or package managers.
+
+```console
+$ ucache fingerprint --key deps --file Cargo.lock
+fingerprint: <sha256>
+cache-key: deps-linux-x86_64-<sha256>
+```
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `ucache restore` | Fetch the entry for the current fingerprint and install it to the declared paths. A miss exits 0 with `status: miss`. |
+| `ucache save` | Archive the declared paths and store them under the current fingerprint. Existing keys are immutable: re-saving reports `status: exists`. |
+| `ucache clear` | Remove local entries (single key, or `--all`). Unsupported on the GitHub backend. |
+| `ucache info` | Show metadata for the current entry (`--all` lists local entries). |
+| `ucache fingerprint` | Print the cache key for the declared files without touching any backend. |
+
+Common flags: `--key`, `--file` (repeatable), `--path` (repeatable),
+`--exclude` (repeatable glob), `--config`, `--backend local|github`,
+`--cache-dir`, `--allow-missing`. A global `--json` flag (from the
+Coconsole framework) switches every command to machine-readable JSON.
+
+Exit codes: `0` success (including restore miss and save already-exists) ·
+`1` operational failure (corrupt/incompatible archive, backend error) ·
+`2` usage error (invalid config/flags, missing reference files).
+
+## Configuration
+
+`ucache.toml` in the working directory is picked up automatically:
+
+```toml
+version = 1
+
+[cache]
+key = "project-dependencies"
+files = [
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
+]
+paths = [
+    "~/.cargo/registry",
+    "~/.cargo/git",
+    "target",
+]
+exclude = [
+    "target/debug/incremental/**",
+]
+```
+
+CLI flags override config values (exclusions from both are combined).
+Unknown fields and unsupported versions fail validation with the file and
+reason named. The backend defaults to GitHub Actions when
+`ACTIONS_CACHE_URL`/`ACTIONS_RESULTS_URL` and `ACTIONS_RUNTIME_TOKEN` are
+present, and to local storage otherwise; `--backend` forces a choice.
+
+## In CI
+
+With the binary on `PATH` (the composite actions below install it):
+
+```yaml
+- name: Restore cache
+  run: ucache restore
+- name: Build and test
+  run: cargo test --workspace
+- name: Save cache
+  if: always()
+  run: ucache save
+```
+
+Or via the thin composite actions, which download a checksum-verified
+release binary and run the same commands:
+
+```yaml
+- uses: ailuracollective/ucache@v0.1.0   # id: ucache
+  with: { key: node-deps, files: "package-lock.json", path: node_modules }
+- if: steps.ucache.outputs.cache-hit != 'true'
+  run: npm ci
+- if: steps.ucache.outputs.cache-hit != 'true'
+  uses: ailuracollective/ucache/save@v0.1.0
+  with: { key: node-deps, files: "package-lock.json", path: node_modules }
+```
+
+Runnable Node/Go/Python/Rust templates are in [`examples/`](examples/).
+
+## Fingerprints
+
+SHA-256 over the key namespace, OS/arch, and — for every declared file in
+sorted order — its normalized path and contents. Declaration order and
+duplicates never change the result; any content change does. Missing
+reference files are an explicit error (`--allow-missing` hashes their
+absence instead). The backend cache key is
+`<key>-<os>-<arch>-<fingerprint>` plus a version derived from the declared
+path list, so the same fingerprint with different paths never restores.
+
+## Backends
+
+**Local** — `<cache-dir>/<cache-key>/archive.tar.gz` + `meta.json`.
+Root resolution: `--cache-dir` → `$UCACHE_CACHE_DIR` →
+`$XDG_CACHE_HOME/ucache` → `~/.cache/ucache` → `./.ucache-cache`.
+Purpose: local development and deterministic tests without a remote service.
+
+**GitHub Actions** — the runner's artifactcache protocol directly
+(`{base}_apis/artifactcache/`, Bearer `ACTIONS_RUNTIME_TOKEN`): lookup,
+reserve, chunked `PATCH` uploads with `Content-Range`, commit. Keys are
+immutable server-side; concurrent saves of the same key resolve to exactly
+one stored entry. Scope/branch visibility is whatever the service grants
+the job token — entries are not assumed shareable across branches or PRs.
+
+There are deliberately only these two backends.
+
+## Integrity and safety
+
+Archives are gzipped tarballs with permissions preserved, symlinks stored
+as symlinks (never followed), empty directories kept, and exclusion globs
+pruned during the walk. Every archive embeds `ucache-meta.json` (key,
+fingerprint, declared paths, SHA-256 per file); local entries also carry
+the whole-archive SHA-256. Restore verifies the whole archive (locally),
+each file's checksum, and the metadata against the requested fingerprint
+**before** installing anything via a staging directory — a corrupt or
+incompatible entry fails with the destinations untouched.
+
+## Framework notes (Coconsole validation)
+
+`ucache` is built declaratively on
+[coconsole](https://github.com/ailuracollective/coconsole) (pinned by
+commit rev in `Cargo.toml`; `#[command]` + `#[derive(Args)]` leaves,
+JSON-capable `CommandOutput` types behind the framework `--json` layer,
+its error/exit-code conventions). Two limitations were found and worked
+around minimally: `coconsole-config` is still a scaffold with no loading
+API (so `ucache.toml` parsing uses `toml`+serde here), and `Args` groups
+cannot nest (so common flags are declared flat per command). The actions
+are JavaScript actions for a related runner reason: cache-service
+credentials are injected only into an action entry process, never into
+composite `run:` steps (verified empirically), so `dist/index.js` spawns
+the binary with that environment inherited.
+
+## Releasing (maintainers)
+
+Bump `version` in `Cargo.toml`, commit, then tag: `git tag v0.1.0`.
+The release workflow tests the crate, builds six native binaries on
+per-OS runners (`ucache-{linux,darwin,windows}-{amd64,arm64}`, `.exe` on
+Windows), generates `checksums.txt`, and publishes the GitHub Release.
+Consumer actions only ever execute a published, checksum-verified binary
+matching their pinned tag (or `latest`).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

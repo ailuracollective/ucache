@@ -1,0 +1,60 @@
+# Smoke test for the actions in this repo (local paths, so it validates
+# the code on main before any release). Manual dispatch only: proves
+# GitHub resolves and runs the actions end-to-end against the real
+# cache service (restore miss → save → restore hit, backend github).
+
+name: Action smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore (expect miss or hit from a previous smoke run)
+        id: restore1
+        uses: ./
+        with:
+          key: action-smoke
+          files: Cargo.lock
+          path: .smoke-cache
+
+      - name: Prepare payload
+        run: |
+          mkdir -p .smoke-cache
+          printf 'smoke-bytes' > .smoke-cache/blob.txt
+          echo "first restore status: ${{ steps.restore1.outputs.status }}"
+
+      - name: Save (only on miss)
+        if: steps.restore1.outputs.cache-hit != 'true'
+        uses: ./save
+        with:
+          key: action-smoke
+          files: Cargo.lock
+          path: .smoke-cache
+
+      - name: Remove payload
+        run: rm -rf .smoke-cache
+
+      - name: Restore again (expect hit)
+        id: restore2
+        uses: ./
+        with:
+          key: action-smoke
+          files: Cargo.lock
+          path: .smoke-cache
+
+      - name: Assert hit and payload
+        run: |
+          if [ "${{ steps.restore2.outputs.cache-hit }}" != "true" ]; then
+            echo "::error::second restore did not hit (status: ${{ steps.restore2.outputs.status }})"
+            exit 1
+          fi
+          grep -q 'smoke-bytes' .smoke-cache/blob.txt
+          echo "SMOKE_OK cache-key=${{ steps.restore2.outputs.cache-key }}"
