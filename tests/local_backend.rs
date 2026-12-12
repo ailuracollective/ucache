@@ -363,3 +363,109 @@ fn concurrent_saves_have_exactly_one_winner() {
     statuses.sort();
     assert_eq!(statuses, ["exists", "saved"]);
 }
+
+#[test]
+fn implicit_local_backend_is_rejected_inside_github_actions() {
+    let fx = seeded("gha-guard");
+    let run_raw = |extra: &[&str]| {
+        let mut args: Vec<String> = vec!["restore".into()];
+        args.extend(extra.iter().map(|s| s.to_string()));
+        Command::new(env!("CARGO_BIN_EXE_ucache"))
+            .args(&args)
+            .current_dir(&fx.ws)
+            .env("GITHUB_ACTIONS", "true")
+            .env_remove("ACTIONS_CACHE_URL")
+            .env_remove("ACTIONS_RUNTIME_TOKEN")
+            .env_remove("ACTIONS_RESULTS_URL")
+            .env_remove("ACTIONS_CACHE_SERVICE_V2")
+            .output()
+            .expect("run ucache")
+    };
+
+    let implicit = run_raw(&["--key", "deps", "--file", "Cargo.lock", "--path", "target"]);
+    assert_eq!(
+        code(&implicit),
+        1,
+        "implicit local must fail in GHA: {}",
+        text(&implicit)
+    );
+    assert!(
+        text(&implicit).contains("GitHub Actions"),
+        "{}",
+        text(&implicit)
+    );
+    assert!(
+        text(&implicit).contains("--backend local"),
+        "{}",
+        text(&implicit)
+    );
+
+    // Explicitly requesting the local backend stays allowed.
+    let cache = fx.cache.to_string_lossy().into_owned();
+    let explicit = run_raw(&[
+        "--key",
+        "deps",
+        "--file",
+        "Cargo.lock",
+        "--path",
+        "target",
+        "--backend",
+        "local",
+        "--cache-dir",
+        &cache,
+    ]);
+    assert_eq!(
+        code(&explicit),
+        0,
+        "explicit local must pass: {}",
+        text(&explicit)
+    );
+    assert!(
+        stdout(&explicit).contains("status: miss"),
+        "{}",
+        stdout(&explicit)
+    );
+}
+
+#[test]
+fn changing_declared_paths_does_not_invalidate_the_entry() {
+    let fx = seeded("pathchange");
+    let mut save_args = vec!["save"];
+    save_args.extend(SAVE_ARGS);
+    assert_eq!(code(&fx.run(&save_args)), 0);
+
+    fs::remove_dir_all(fx.ws.join("target")).unwrap();
+    fx.write("extra/keep.txt", "keep\n");
+
+    // Same fingerprint inputs, but the declared path list grows:
+    // the archive metadata (not the current list) drives the restore.
+    let out = fx.run(&[
+        "restore",
+        "--key",
+        "deps",
+        "--file",
+        "Cargo.lock",
+        "--path",
+        "target",
+        "--path",
+        "emptydir",
+        "--path",
+        "extra",
+        "--exclude",
+        "target/debug/incremental/**",
+    ]);
+    assert_eq!(code(&out), 0, "{}", text(&out));
+    assert!(
+        stdout(&out).contains("status: hit"),
+        "path change must not miss: {}",
+        stdout(&out)
+    );
+    assert_eq!(
+        fs::read_to_string(fx.ws.join("target/debug/app.bin")).unwrap(),
+        "binary-bytes"
+    );
+    assert_eq!(
+        fs::read_to_string(fx.ws.join("extra/keep.txt")).unwrap(),
+        "keep\n"
+    );
+}

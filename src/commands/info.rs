@@ -143,10 +143,8 @@ fn info(#[args] flags: InfoFlags) -> Result<InfoOutput, CommandError> {
 
     resolved.require_files().map_err(command_error)?;
     let fp = flags.common().fingerprint(&resolved, &cwd)?;
-    let version = cache_version(&resolved.paths);
-    let stored = backend
-        .get(&fp.cache_key, &version)
-        .map_err(command_error)?;
+    let version = cache_version();
+    let stored = backend.get(&fp.cache_key, version).map_err(command_error)?;
     Ok(match stored {
         Some(stored) => InfoOutput {
             status: "ok".to_string(),

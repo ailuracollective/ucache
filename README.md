@@ -20,6 +20,22 @@ fingerprint: <sha256>
 cache-key: deps-linux-x86_64-<sha256>
 ```
 
+## Install
+
+- **GitHub Actions** (recommended): use the actions below — they
+  download a checksum-verified binary automatically. Nothing to install.
+- **Direct binary** (Linux/macOS):
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/ailuracollective/ucache/v0.1.0/scripts/install.sh | sh
+  ```
+
+  Installs to `~/.local/bin` (override with `UCACHE_INSTALL_DIR`),
+  verifies SHA-256 against the release `checksums.txt`, and defaults
+  to the `latest` release (pass a version argument to pin one).
+  Windows: use the action, or build from source.
+- **From source**: `cargo install --git https://github.com/ailuracollective/ucache --rev v0.1.0 --locked`
+
 ## Commands
 
 | Command | Purpose |
@@ -114,8 +130,13 @@ sorted order — its normalized path and contents. Declaration order and
 duplicates never change the result; any content change does. Missing
 reference files are an explicit error (`--allow-missing` hashes their
 absence instead). The backend cache key is
-`<key>-<os>-<arch>-<fingerprint>` plus a version derived from the declared
-path list, so the same fingerprint with different paths never restores.
+`<key>-<os>-<arch>-<fingerprint>`, sent to backends with the constant
+format version `ucache-archive-v2`. The declared path list is *not* part
+of the version: the archive metadata records exactly which paths were
+saved and restore installs those, so adding or removing a declared path
+no longer invalidates entries saved under the same fingerprint.
+(Entries saved with the previous path-derived version simply miss once
+and then re-save.)
 
 ## Backends
 
@@ -130,6 +151,11 @@ reserve, chunked `PATCH` uploads with `Content-Range`, commit. Keys are
 immutable server-side; concurrent saves of the same key resolve to exactly
 one stored entry. Scope/branch visibility is whatever the service grants
 the job token — entries are not assumed shareable across branches or PRs.
+Auto-detection falls back to the local backend only outside GitHub
+Actions: inside Actions, an *implicit* local backend (cache-service
+credentials reach only action entry processes, never `run:` steps) is
+an error rather than a silent local cache — pass `--backend local`
+explicitly if that is intended on a persistent runner.
 
 There are deliberately only these two backends.
 

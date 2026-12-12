@@ -9,12 +9,17 @@
 #   paths = ["~/.cargo/registry", "~/.cargo/git", "target"]
 #   exclude = ["target/debug/incremental/**", "target/release/incremental/**"]
 #
-# `restore` exits 0 on a miss and `save` exits 0 when the immutable
-# key already exists, so in shell workflows neither step needs
-# conditionals based on cache-hit outputs. Copy into
-# .github/workflows/ together with your ucache.toml.
+# This targets self-hosted/persistent runners: on GitHub-hosted
+# runners the cache-service credentials never reach `run:` steps
+# (and ucache now refuses the implicit local fallback there), so
+# hosted workflows should use the actions instead. Here the local
+# backend is explicit and its directory persists between runs on
+# the same machine. `restore` exits 0 on a miss and `save` exits 0
+# when the immutable key already exists, so in shell workflows
+# neither step needs conditionals based on cache-hit outputs.
+# Copy into .github/workflows/ together with your ucache.toml.
 
-name: CI (direct CLI)
+name: CI (direct CLI, self-hosted)
 
 on:
   push:
@@ -26,29 +31,28 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install ucache from source
-        run: cargo install --git https://github.com/ailuracollective/ucache --rev v0.1.0 --locked
+      - name: Install ucache (checksum-verified release binary)
+        run: curl -fsSL https://raw.githubusercontent.com/ailuracollective/ucache/v0.1.0/scripts/install.sh | sh
 
-      # Auto-detection picks the GitHub backend from the runner
-      # environment injected into action steps; run from a custom
-      # runner that forwards ACTIONS_CACHE_URL and
-      # ACTIONS_RUNTIME_TOKEN the same way, or pass --backend local
-      # with --cache-dir for a local/self-hosted cache directory.
-      - name: Restore from cache (ucache.toml)
-        run: ucache restore
+      - name: Put ucache on PATH
+        shell: bash
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Restore from local cache (ucache.toml)
+        run: ucache restore --backend local
 
       - name: Build and test
         run: |
           cargo build --release --locked
           cargo test --locked
 
-      - name: Save to cache (ucache.toml)
+      - name: Save to local cache (ucache.toml)
         if: always()
-        run: ucache save
+        run: ucache save --backend local

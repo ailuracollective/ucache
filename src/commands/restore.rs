@@ -103,11 +103,8 @@ fn restore(#[args] flags: RestoreFlags) -> Result<RestoreOutput, CommandError> {
             fp.cache_key
         ),
     };
-    let version = cache_version(&resolved.paths);
-    let Some(stored) = backend
-        .get(&fp.cache_key, &version)
-        .map_err(command_error)?
-    else {
+    let version = cache_version();
+    let Some(stored) = backend.get(&fp.cache_key, version).map_err(command_error)? else {
         return Ok(base);
     };
 

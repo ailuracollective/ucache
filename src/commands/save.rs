@@ -124,9 +124,9 @@ fn save(#[args] flags: SaveFlags) -> Result<SaveOutput, CommandError> {
     sidecar_meta.archive_sha256 = Some(info.sha256.clone());
 
     let backend = Backend::from_resolved(&resolved, &cwd).map_err(command_error)?;
-    let version = cache_version(&resolved.paths);
+    let version = cache_version();
     let (status, message) = match backend
-        .put(&fp.cache_key, &version, archive_file.path(), &sidecar_meta)
+        .put(&fp.cache_key, version, archive_file.path(), &sidecar_meta)
         .map_err(command_error)?
     {
         SaveOutcome::Saved => (

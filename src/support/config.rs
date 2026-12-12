@@ -13,7 +13,11 @@
 //! Coconsole's `coconsole-config` crate is currently only a scaffold
 //! with no loading API, so parsing lives here on `toml`+`serde`
 //! (documented framework limitation; revisit on a coconsole bump).
-//! Unknown fields are rejected so typos fail validation loudly.
+//! This loader is deliberately the only place that knows TOML:
+//! commands and backends consume [`ResolvedConfig`], so when
+//! Coconsole grows native configuration support the loader can be
+//! swapped without touching them. Unknown fields are rejected so
+//! typos fail validation loudly.
 
 use super::error::{CacheError, Result};
 use serde::Deserialize;
@@ -64,6 +68,26 @@ pub fn detect_backend() -> BackendKind {
     }
 }
 
+/// Whether this process is running as a GitHub Actions step
+/// (`GITHUB_ACTIONS=true` is set by the runner on hosted and
+/// self-hosted runners alike, including plain `run:` steps).
+pub fn in_github_actions() -> bool {
+    matches!(std::env::var("GITHUB_ACTIONS"), Ok(v) if v.eq_ignore_ascii_case("true"))
+}
+
+/// Guard predicate: an *implicitly* detected local backend inside
+/// GitHub Actions means the cache-service credentials were not
+/// injected (they never reach `run:` steps), so the cache would
+/// silently live on the ephemeral runner filesystem. Explicit
+/// `--backend local` (or config) stays allowed.
+pub(crate) fn implicit_local_in_github_actions(
+    backend: BackendKind,
+    backend_explicit: bool,
+    in_gha: bool,
+) -> bool {
+    backend == BackendKind::Local && !backend_explicit && in_gha
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfigFile {
@@ -108,6 +132,10 @@ pub struct ResolvedConfig {
     pub paths: Vec<String>,
     pub exclude: Vec<String>,
     pub backend: BackendKind,
+    /// Whether the backend came from an explicit flag/config value
+    /// (as opposed to environment detection). Consumed at the
+    /// backend boundary, not by the loader's other callers.
+    pub backend_explicit: bool,
     pub cache_dir: Option<PathBuf>,
 }
 
@@ -178,6 +206,7 @@ pub fn load(config_flag: Option<&str>, overrides: &Overrides) -> Result<Resolved
     let mut exclude = section.exclude;
     exclude.extend(overrides.exclude.iter().cloned());
 
+    let backend_explicit = overrides.backend.is_some() || section.backend.is_some();
     let backend_raw = overrides
         .backend
         .clone()
@@ -196,6 +225,7 @@ pub fn load(config_flag: Option<&str>, overrides: &Overrides) -> Result<Resolved
         paths,
         exclude,
         backend,
+        backend_explicit,
         cache_dir,
     })
 }
@@ -297,6 +327,30 @@ mod tests {
         let err = load(Some(cfg.to_string_lossy().as_ref()), &Overrides::default()).unwrap_err();
         assert!(err.to_string().contains("cache key is required"), "{err}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn implicit_local_in_github_actions_only_when_detected() {
+        assert!(implicit_local_in_github_actions(
+            BackendKind::Local,
+            false,
+            true
+        ));
+        assert!(!implicit_local_in_github_actions(
+            BackendKind::Local,
+            true,
+            true
+        ));
+        assert!(!implicit_local_in_github_actions(
+            BackendKind::Local,
+            false,
+            false
+        ));
+        assert!(!implicit_local_in_github_actions(
+            BackendKind::Github,
+            false,
+            true
+        ));
     }
 
     fn tempfile_self() -> PathBuf {

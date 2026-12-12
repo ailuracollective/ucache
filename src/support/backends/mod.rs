@@ -5,12 +5,12 @@
 pub mod github;
 pub mod local;
 
-use super::config::{BackendKind, ResolvedConfig};
+use super::config::{
+    implicit_local_in_github_actions, in_github_actions, BackendKind, ResolvedConfig,
+};
 use super::error::{CacheError, Result};
-use super::fingerprint::normalize_path;
 use super::meta::CacheMeta;
 use super::temp::TempFile;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// An archive plus its metadata, ready to verify and extract.
@@ -40,6 +40,28 @@ pub enum Backend {
 
 impl Backend {
     pub fn from_resolved(resolved: &ResolvedConfig, cwd: &Path) -> Result<Self> {
+        // Guard at the backend boundary (not in the config loader, so
+        // a future Coconsole-native config layer inherits it for
+        // free): an implicitly-detected local backend inside GitHub
+        // Actions means the cache-service credentials never reached
+        // this process — typically a plain `run:` step, which the
+        // runner does not inject them into. Silently falling back to
+        // the ephemeral runner filesystem would pretend to cache.
+        if implicit_local_in_github_actions(
+            resolved.backend,
+            resolved.backend_explicit,
+            in_github_actions(),
+        ) {
+            return Err(CacheError::operational(
+                "running in GitHub Actions but no cache-service credentials were found \
+                 (ACTIONS_CACHE_URL/ACTIONS_RESULTS_URL + ACTIONS_RUNTIME_TOKEN are only \
+                 injected into action entry processes, not run: steps), so the backend \
+                 fell back to local storage that does not persist across runners. Use \
+                 the ailuracollective/ucache actions on hosted runners, pass \
+                 --backend github with the service variables set, or pass --backend \
+                 local explicitly if a cache on this runner is intended",
+            ));
+        }
         match resolved.backend {
             BackendKind::Local => Ok(Self::Local(local::LocalBackend::new(
                 resolved.cache_dir.clone(),
@@ -109,22 +131,15 @@ impl Backend {
     }
 }
 
-/// Version string sent to backends next to the cache key. It binds an
-/// entry to the declared path list (as the GitHub protocol expects),
-/// so the same key with different paths never restores. Deterministic:
-/// SHA-256 over the normalized declared paths.
-pub fn cache_version(declared_paths: &[String]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"ucache-archive-v1\0");
-    for raw in declared_paths {
-        let normalized = normalize_path(raw);
-        hasher.update((normalized.len() as u64).to_be_bytes());
-        hasher.update(normalized.as_bytes());
-    }
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(digest.len() * 2);
-    for b in digest.iter() {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
+/// Format version sent to backends next to the cache key.
+///
+/// Deliberately *not* derived from the declared path list (v1 bound
+/// entries to their exact path list, so adding/removing a path
+/// silently invalidated everything): the archive metadata records
+/// the saved paths and restore installs exactly those, so a changed
+/// path list no longer invalidates the fingerprint entry. Bump this
+/// string when the archive or protocol layout changes incompatibly;
+/// entries saved under older versions simply miss once and re-save.
+pub fn cache_version() -> &'static str {
+    "ucache-archive-v2"
 }
