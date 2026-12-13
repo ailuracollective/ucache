@@ -3,20 +3,6 @@
 //! Handlers stay thin: they resolve config, call `support`, and map
 //! outcomes to output structs / exit codes.
 
-/// Implement coconsole's `NativeValue` seam for a JSON-capable
-/// `CommandOutput` struct (the framework's documented extension point
-/// for custom outputs; see its machine-output tests).
-macro_rules! impl_json_output {
-    ($name:ty) => {
-        impl coconsole::__internal::NativeValue for $name {
-            fn preserved_value(self) -> coconsole::__internal::PreservedNative {
-                coconsole::__internal::normalize_command_output_preserved(self)
-            }
-        }
-    };
-}
-pub(crate) use impl_json_output;
-
 pub mod asset_name;
 pub mod checksums;
 pub mod clear;

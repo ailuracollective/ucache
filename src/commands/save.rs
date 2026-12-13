@@ -17,7 +17,7 @@ use serde::Serialize;
 use std::fmt;
 
 #[derive(Args)]
-pub(crate) struct SaveFlags {
+struct SaveFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
     #[flag(help = "Named [[cache]] entry to select from the config file")]
@@ -56,7 +56,7 @@ impl SaveFlags {
 
 #[derive(Debug, Clone, Serialize, CommandOutput)]
 #[coconsole(json)]
-pub(crate) struct SaveOutput {
+struct SaveOutput {
     status: String,
     key: String,
     cache_key: String,
@@ -66,8 +66,6 @@ pub(crate) struct SaveOutput {
     archive_bytes: u64,
     message: String,
 }
-
-crate::commands::impl_json_output!(SaveOutput);
 
 impl fmt::Display for SaveOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

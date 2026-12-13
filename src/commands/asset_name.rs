@@ -9,7 +9,7 @@ use crate::support::release;
 use coconsole::{command, Args, CommandError};
 
 #[derive(Args)]
-pub(crate) struct AssetNameFlags {
+struct AssetNameFlags {
     #[flag(help = "Target triple, e.g. x86_64-unknown-linux-gnu (default: host)")]
     target: Option<String>,
 }

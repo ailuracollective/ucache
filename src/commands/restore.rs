@@ -17,7 +17,7 @@ use std::fmt;
 // NOTE: coconsole Args groups cannot nest, so common flags are
 // declared flat per command and folded into CommonFlags below.
 #[derive(Args)]
-pub(crate) struct RestoreFlags {
+struct RestoreFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
     #[flag(help = "Named [[cache]] entry to select from the config file")]
@@ -56,7 +56,7 @@ impl RestoreFlags {
 
 #[derive(Debug, Clone, Serialize, CommandOutput)]
 #[coconsole(json)]
-pub(crate) struct RestoreOutput {
+struct RestoreOutput {
     status: String,
     key: String,
     cache_key: String,
@@ -66,8 +66,6 @@ pub(crate) struct RestoreOutput {
     archive_bytes: u64,
     message: String,
 }
-
-crate::commands::impl_json_output!(RestoreOutput);
 
 impl fmt::Display for RestoreOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

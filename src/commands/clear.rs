@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::fmt;
 
 #[derive(Args)]
-pub(crate) struct ClearFlags {
+struct ClearFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
     #[flag(help = "Named [[cache]] entry to select from the config file")]
@@ -51,7 +51,7 @@ impl ClearFlags {
 
 #[derive(Debug, Clone, Serialize, CommandOutput)]
 #[coconsole(json)]
-pub(crate) struct ClearOutput {
+struct ClearOutput {
     status: String,
     backend: String,
     key: Option<String>,
@@ -59,8 +59,6 @@ pub(crate) struct ClearOutput {
     removed: usize,
     message: String,
 }
-
-crate::commands::impl_json_output!(ClearOutput);
 
 impl fmt::Display for ClearOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

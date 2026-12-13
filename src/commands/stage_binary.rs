@@ -16,7 +16,7 @@ use coconsole::{command, Args, CommandError};
 use std::path::PathBuf;
 
 #[derive(Args)]
-pub(crate) struct StageBinaryFlags {
+struct StageBinaryFlags {
     #[flag(help = "Output directory for the staged binary")]
     out: String,
     #[flag(help = "Binary file to stage (default: the running binary)")]
