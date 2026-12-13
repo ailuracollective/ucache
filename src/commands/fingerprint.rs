@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::fmt;
 
 #[derive(Args)]
-pub(crate) struct FingerprintFlags {
+struct FingerprintFlags {
     #[flag(help = "Path to ucache.toml (default: ./ucache.toml when present)")]
     config: Option<String>,
     #[flag(help = "Named [[cache]] entry to select from the config file")]
@@ -25,7 +25,7 @@ pub(crate) struct FingerprintFlags {
 /// rendering via serde under the framework's `--json` layer.
 #[derive(Debug, Clone, Serialize, CommandOutput)]
 #[coconsole(json)]
-pub(crate) struct FingerprintOutput {
+struct FingerprintOutput {
     status: String,
     key: String,
     cache_key: String,
@@ -36,8 +36,6 @@ pub(crate) struct FingerprintOutput {
     os: String,
     arch: String,
 }
-
-crate::commands::impl_json_output!(FingerprintOutput);
 
 // The #[command] macro generates a private `fingerprint` module;
 /// re-export its descriptor for registration in `commands::run`.

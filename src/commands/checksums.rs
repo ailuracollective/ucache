@@ -8,7 +8,7 @@ use coconsole::{command, Args, CommandError};
 use std::path::Path;
 
 #[derive(Args)]
-pub(crate) struct ChecksumsFlags {
+struct ChecksumsFlags {
     #[arg(help = "Directory whose files to checksum")]
     dir: String,
 }

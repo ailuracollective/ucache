@@ -85,7 +85,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 [[package]]
 name = "coconsole"
 version = "0.0.0"
-source = "git+https://github.com/ailuracollective/coconsole?rev=9ef6f964fdb6bcb37901a3a3a52044932df94b72#9ef6f964fdb6bcb37901a3a3a52044932df94b72"
+source = "git+https://github.com/ailuracollective/coconsole?rev=11b3580489625e19796802d72567f034e606e8ee#11b3580489625e19796802d72567f034e606e8ee"
 dependencies = [
  "clap",
  "coconsole-container",
@@ -94,13 +94,13 @@ dependencies = [
  "serde_core",
  "serde_json",
  "thiserror",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "coconsole-container"
 version = "0.0.0"
-source = "git+https://github.com/ailuracollective/coconsole?rev=9ef6f964fdb6bcb37901a3a3a52044932df94b72#9ef6f964fdb6bcb37901a3a3a52044932df94b72"
+source = "git+https://github.com/ailuracollective/coconsole?rev=11b3580489625e19796802d72567f034e606e8ee#11b3580489625e19796802d72567f034e606e8ee"
 dependencies = [
  "thiserror",
 ]
@@ -108,7 +108,7 @@ dependencies = [
 [[package]]
 name = "coconsole-core"
 version = "0.0.0"
-source = "git+https://github.com/ailuracollective/coconsole?rev=9ef6f964fdb6bcb37901a3a3a52044932df94b72#9ef6f964fdb6bcb37901a3a3a52044932df94b72"
+source = "git+https://github.com/ailuracollective/coconsole?rev=11b3580489625e19796802d72567f034e606e8ee#11b3580489625e19796802d72567f034e606e8ee"
 dependencies = [
  "thiserror",
 ]
@@ -116,7 +116,7 @@ dependencies = [
 [[package]]
 name = "coconsole-macros"
 version = "0.0.0"
-source = "git+https://github.com/ailuracollective/coconsole?rev=9ef6f964fdb6bcb37901a3a3a52044932df94b72#9ef6f964fdb6bcb37901a3a3a52044932df94b72"
+source = "git+https://github.com/ailuracollective/coconsole?rev=11b3580489625e19796802d72567f034e606e8ee#11b3580489625e19796802d72567f034e606e8ee"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -786,6 +786,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -800,7 +806,16 @@ version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
- "windows-link",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]
